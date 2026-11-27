@@ -1,0 +1,354 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/theme/app_theme.dart';
+import '../providers/profile_provider.dart';
+import '../providers/room_provider.dart';
+
+class BharatTracksScreen extends ConsumerStatefulWidget {
+  const BharatTracksScreen({super.key});
+
+  @override
+  ConsumerState<BharatTracksScreen> createState() => _BharatTracksScreenState();
+}
+
+class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
+  final TextEditingController _voiceCtrl = TextEditingController();
+  List<Map<String, dynamic>> _tracks = _fallbackTracks;
+  int _selectedIdx = 0;
+  bool _isProcessing = false;
+  Map<String, dynamic>? _result;
+
+  static final List<Map<String, dynamic>> _fallbackTracks = [
+    {
+      'id': 'civic',
+      'number': '01',
+      'title': 'Civic Services',
+      'subtitle': 'Voice-based grievance filing',
+      'unlocks': "Public services for people who can't fill a form",
+      'city': 'Bengaluru',
+      'languages': 'Kannada + English',
+      'source_language': 'kn',
+      'color_hex': '#F0D7FF',
+      'sample_voice': 'Um, ನನಗೆ ನೀರು ಬೇಕು, basically water supply problem in ward 12',
+    },
+    {
+      'id': 'healthcare',
+      'number': '02',
+      'title': 'Healthcare',
+      'subtitle': 'Symptom intake in regional languages',
+      'unlocks': 'Care for patients who think in their mother tongue',
+      'city': 'Madurai',
+      'languages': 'Tamil + English',
+      'source_language': 'ta',
+      'color_hex': '#FFD6F4',
+      'sample_voice': 'Uh, எனக்கு வலிக்கிறது, hospital where?',
+    },
+    {
+      'id': 'education',
+      'number': '03',
+      'title': 'Education',
+      'subtitle': "Spoken quizzes in a student's own language",
+      'unlocks': 'Learning for first-generation students',
+      'city': 'Patna',
+      'languages': 'Hindi / Bhojpuri + English',
+      'source_language': 'hi',
+      'color_hex': '#E3ECFF',
+      'sample_voice': 'Matlab, मुझे समझ नहीं आ रहा है, please speak slowly',
+    },
+    {
+      'id': 'small_business',
+      'number': '04',
+      'title': 'Small Business',
+      'subtitle': 'Voice bookkeeping for shopkeepers',
+      'unlocks': "Digital tools for India's kirana stores",
+      'city': 'Indore',
+      'languages': 'Hindi + English',
+      'source_language': 'hi',
+      'color_hex': '#FFE2BF',
+      'sample_voice': 'Arre, Ramesh ko 250 rupay udhaar likh do, UPI payment?',
+    },
+    {
+      'id': 'everyday_access',
+      'number': '05',
+      'title': 'Everyday Access',
+      'subtitle': 'Hands-free apps for older users',
+      'unlocks': 'Independence for elders and people with disabilities',
+      'city': 'Kolkata',
+      'languages': 'Bengali + English',
+      'source_language': 'bn',
+      'color_hex': '#D6F0E0',
+      'sample_voice': 'Um, আমার সাহায্য প্রয়োজন, please call a doctor',
+    },
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _voiceCtrl.text = _tracks[0]['sample_voice'];
+    _loadTracks();
+  }
+
+  @override
+  void dispose() {
+    _voiceCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadTracks() async {
+    try {
+      final fetched = await ref.read(apiServiceProvider).getBharatTracks();
+      if (fetched.isNotEmpty && mounted) {
+        setState(() {
+          _tracks = fetched;
+          _voiceCtrl.text = _tracks[_selectedIdx]['sample_voice'] ?? '';
+        });
+      }
+    } catch (_) {}
+  }
+
+  Color _trackColor(int idx) {
+    const palette = [
+      AppTheme.trackCivic,
+      AppTheme.trackHealthcare,
+      AppTheme.trackEducation,
+      AppTheme.trackBusiness,
+      AppTheme.trackAccess,
+    ];
+    return palette[idx % palette.length];
+  }
+
+  Future<void> _processVoice() async {
+    final text = _voiceCtrl.text.trim();
+    if (text.isEmpty) return;
+    setState(() => _isProcessing = true);
+    final track = _tracks[_selectedIdx];
+    final targetLang = ref.read(profileProvider).preferredLanguage;
+    try {
+      final res = await ref.read(apiServiceProvider).processVoiceFlow(
+        rawVoiceText: text,
+        trackId: track['id'],
+        sourceLanguage: track['source_language'] ?? 'hi',
+        targetLanguage: targetLang,
+      );
+      if (mounted) {
+        setState(() {
+          _result = res;
+          _isProcessing = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isProcessing = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = _tracks[_selectedIdx];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('India Runs on Voice • 5 Tracks'),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Editorial Hero Banner
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: AppTheme.primaryTeal,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '89/100 Indians don\'t speak English.',
+                    style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  SizedBox(height: 6),
+                  Text(
+                    'The next billion users won\'t type. They\'ll talk.',
+                    style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                  ),
+                  SizedBox(height: 6),
+                  Text(
+                    'Wispr Flow Filler Removal • 22 Scheduled Languages • Live from Bharat',
+                    style: TextStyle(color: Color(0xFFFFD6F4), fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // 5 Bharat Cities & Tracks Carousel
+            SizedBox(
+              height: 128,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _tracks.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (context, idx) {
+                  final t = _tracks[idx];
+                  final isSel = idx == _selectedIdx;
+                  return InkWell(
+                    onTap: () {
+                      setState(() {
+                        _selectedIdx = idx;
+                        _voiceCtrl.text = t['sample_voice'] ?? '';
+                        _result = null;
+                      });
+                    },
+                    child: Container(
+                      width: 185,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: _trackColor(idx),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isSel ? AppTheme.primaryTeal : Colors.black12,
+                          width: isSel ? 2.5 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${t['number']} · ${t['city']}',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.inkMuted),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            t['title'] ?? '',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.inkDark),
+                          ),
+                          const Spacer(),
+                          Text(
+                            t['languages'] ?? '',
+                            style: const TextStyle(fontSize: 11, color: AppTheme.primaryTeal, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Selected Track Brief
+            Card(
+              color: AppTheme.surfaceCream2,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Track ${selected['number']} · ${selected['title']} (${selected['city']})',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                    const SizedBox(height: 4),
+                    Text('e.g. ${selected['subtitle']}', style: const TextStyle(fontSize: 13)),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Unlocks: ${selected['unlocks']}',
+                      style: const TextStyle(fontSize: 12, color: AppTheme.primaryTeal, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            TextField(
+              controller: _voiceCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Spoken Voice Transcript (with fillers & code-switching)',
+                hintText: 'Speak or enter natural Hinglish / Kanglish / Tamil...',
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            ElevatedButton.icon(
+              onPressed: _isProcessing ? null : _processVoice,
+              icon: _isProcessing
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.graphic_eq),
+              label: const Text('Run Wispr Voice Flow & Extract Action'),
+            ),
+
+            if (_result != null) ...[
+              const SizedBox(height: 18),
+              _buildResultCard(_result!),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildResultCard(Map<String, dynamic> res) {
+    final translation = res['translation'] as Map<String, dynamic>? ?? {};
+    final outcome = res['structured_outcome'] as Map<String, dynamic>? ?? {};
+    final fillers = (res['removed_fillers'] as List<dynamic>? ?? []).join(', ');
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                if (res['filler_removed'] == true)
+                  Chip(
+                    avatar: const Icon(Icons.auto_fix_high, size: 16, color: AppTheme.primaryTeal),
+                    label: Text('Filler removed ($fillers)', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                    backgroundColor: AppTheme.trackAccess,
+                  ),
+                const Spacer(),
+                Text(
+                  translation['translation_tier']?.toString() ?? '',
+                  style: const TextStyle(fontSize: 11, color: AppTheme.inkMuted),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Cleaned Voice: "${res['cleaned_text']}"',
+              style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: AppTheme.inkMuted),
+            ),
+            const Divider(height: 20),
+            Text(
+              translation['translated_text']?.toString() ?? '',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            if ((translation['transliteration'] ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Pronounce: ${translation['transliteration']}',
+                style: const TextStyle(color: AppTheme.primaryTeal, fontWeight: FontWeight.w600),
+              ),
+            ],
+            const Divider(height: 20),
+            const Text('Structured Bharat Action:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+            const SizedBox(height: 6),
+            ...outcome.entries.map((e) => Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Text('• ${e.key}: ${e.value}', style: const TextStyle(fontSize: 13)),
+            )),
+          ],
+        ),
+      ),
+    );
+  }
+}

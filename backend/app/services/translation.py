@@ -1,0 +1,362 @@
+"""
+VOXERA Translation, Dialect Normalization & Cross-Script Bridge Service
+Supports all 22 Scheduled Indian Languages + English, Romanized Indic inputs,
+learned community dialects, compositional multi-clause fallback, and optional
+local LLM translation (e.g., OmniRoute) with graceful offline fallback.
+"""
+import json
+import os
+import re
+import urllib.request
+from typing import Dict, List, Optional, Tuple
+from ..models.schemas import TranslationResponse
+from .indic_lexicon import (
+    AAC_KEYWORDS,
+    DIALECT_NORMALIZATION_MAP,
+    PAN_INDIAN_PHRASES,
+    REVERSE_DIALECT_ADAPTATIONS,
+    ROMANIZED_INPUT_MAP,
+    ROMAN_TRANSLITERATIONS,
+)
+
+# Clause/keyword intent triggers for compositional fallback
+_INTENT_TRIGGERS: List[Tuple[str, List[str]]] = [
+    ("hello", ["hello", "hi ", "namaste", "namaskara", "vanakkam", "ನಮಸ್ಕಾರ", "नमस्ते", "வணக்கம்", "నమస్కారం"]),
+    ("thank_you", ["thank", "dhanyavaad", "dhanyavadagalu", "nandri", "shukriya", "ಧನ್ಯವಾದ", "धन्यवाद", "நன்றி", "ధన్యవాదాలు"]),
+    ("need_water", ["need water", "want water", "paani chahiye", "paani dena", "water beku", "neeru beku", "thanni venum", "ನೀರು ಬೇಕ", "पानी चाहिए", "தண்ணீர் வேண்டும்", "నీళ్లు కావాలి"]),
+    ("water", ["water", "paani", "neeru", "thanni", "ನೀರು", "पानी", "தண்ணீர்", "నీళ్లు", "വെള്ളം", "জল"]),
+    ("need_food", ["need food", "hungry", "khana chahiye", "oota beku", "ಊಟ ಬೇಕ", "खाना चाहिए", "உணவு வேண்டும்"]),
+    ("need_help", ["need help", "help me", "madad", "sahaya", "udhavi", "ಸಹಾಯ ಬೇಕ", "ಮದದ", "मदद", "உதவி தேவை", "సహాయం కావాలి"]),
+    ("pain", ["pain", "hurts", "dard", "nov", "ನೋವ", "दर्द", "வலி", "నొప్పి", "വേദന"]),
+    ("hospital", ["hospital", "aspatre", "aspataal", "ಆಸ್ಪತ್ರೆ", "अस्पताल", "மருத்துவமனை", "ఆసుపత్రి"]),
+    ("doctor", ["doctor", "vaidya", "ವೈದ್ಯ", "डॉक्टर", "மருத்துவர்"]),
+    ("medicine", ["medicine", "dawai", "aushadha", "ಔಷಧ", "दवाई", "மருந்து"]),
+    ("emergency", ["emergency", "urgent", "ತುರ್ತು", "आपातकालीन", "அவசரநிலை"]),
+    ("ambulance", ["ambulance", "ಆಂಬ್ಯುಲೆನ್ಸ್", "एम्बुलेंस"]),
+    ("police", ["police", "ಪೊಲೀಸ್", "पुलिस"]),
+    ("upi_payment", ["upi", "gpay", "phonepe", "paytm", "ಯುಪಿಐ", "यूपीआई"]),
+    ("yes", ["yes", "haan", "haudu", "ಹೌದು", "हाँ", "ஆம்", "అవును"]),
+    ("no", ["no ", "nahin", "illa", "ಇಲ್ಲ", "नहीं", "இல்லை", "కాదు"]),
+]
+
+
+class TranslationService:
+    # Runtime learned dialect mappings: normalized_dialect_text -> dict
+    _learned_dialects: Dict[str, dict] = {}
+    _loaded_from_db: bool = False
+
+    @classmethod
+    def _ensure_learned_loaded(cls) -> None:
+        if cls._loaded_from_db:
+            return
+        try:
+            from ..db.storage import VoxeraStorage
+            storage = VoxeraStorage()
+            cls._learned_dialects.update(storage.get_learned_dialects())
+        except Exception:
+            pass
+        cls._loaded_from_db = True
+
+    @classmethod
+    def register_learned_dialect(
+        cls,
+        dialect_text: str,
+        standard_text: str,
+        canonical_key: Optional[str],
+        base_language: str,
+        dialect_name: str,
+    ) -> None:
+        norm = cls._norm_text(dialect_text)
+        cls._learned_dialects[norm] = {
+            "dialect_text_norm": norm,
+            "dialect_text": dialect_text.strip(),
+            "standard_text": standard_text.strip(),
+            "canonical_key": canonical_key,
+            "base_language": base_language,
+            "dialect_name": dialect_name,
+        }
+
+    @staticmethod
+    def _norm_text(text: str) -> str:
+        cleaned = re.sub(r"[?!.,।]+", "", text.strip().lower())
+        return " ".join(cleaned.split())
+
+    @classmethod
+    def resolve_canonical_key(cls, text: str, source_lang: str = "en") -> Optional[str]:
+        cleaned = text.strip()
+        lower = cleaned.lower()
+        norm = cls._norm_text(cleaned)
+
+        # 1. Learned dialect map
+        cls._ensure_learned_loaded()
+        if norm in cls._learned_dialects:
+            entry = cls._learned_dialects[norm]
+            if entry.get("canonical_key"):
+                return entry["canonical_key"]
+
+        # 2. Static dialect normalizer (exact + punctuation-stripped)
+        if cleaned in DIALECT_NORMALIZATION_MAP:
+            return DIALECT_NORMALIZATION_MAP[cleaned]
+        for k, v in DIALECT_NORMALIZATION_MAP.items():
+            if cls._norm_text(k) == norm:
+                return v
+
+        # 3. Romanized Indic input
+        if norm in ROMANIZED_INPUT_MAP:
+            return ROMANIZED_INPUT_MAP[norm]
+
+        # 4. Source language table
+        src_table = PAN_INDIAN_PHRASES.get(source_lang, {})
+        for key, val in src_table.items():
+            if val.lower() == lower or cls._norm_text(val) == norm:
+                return key
+
+        # 5. Cross-language lookup (handles Romanized/English or mismatched source_lang)
+        for lang_table in PAN_INDIAN_PHRASES.values():
+            for key, val in lang_table.items():
+                if val.lower() == lower or cls._norm_text(val) == norm:
+                    return key
+
+        return None
+
+    @classmethod
+    def normalize_dialect(
+        cls, text: str, language: str = "kn", dialect: Optional[str] = None
+    ) -> dict:
+        cls._ensure_learned_loaded()
+        norm = cls._norm_text(text)
+
+        if norm in cls._learned_dialects:
+            entry = cls._learned_dialects[norm]
+            return {
+                "original_text": text,
+                "normalized_text": entry["standard_text"],
+                "canonical_key": entry.get("canonical_key"),
+                "applied": True,
+                "source": "community_learned",
+            }
+
+        canonical_key = cls.resolve_canonical_key(text, language)
+        if canonical_key:
+            std = PAN_INDIAN_PHRASES.get(language, PAN_INDIAN_PHRASES["en"]).get(
+                canonical_key, text
+            )
+            return {
+                "original_text": text,
+                "normalized_text": std,
+                "canonical_key": canonical_key,
+                "applied": std != text.strip(),
+                "source": "indic_normalizer",
+            }
+
+        return {
+            "original_text": text,
+            "normalized_text": text,
+            "canonical_key": None,
+            "applied": False,
+            "source": "passthrough",
+        }
+
+    @classmethod
+    def _adapt_to_dialect(
+        cls, canonical_key: str, target_dialect: Optional[str]
+    ) -> Optional[str]:
+        if not target_dialect:
+            return None
+        td_lower = target_dialect.lower()
+        for dialect_prefix, mapping in REVERSE_DIALECT_ADAPTATIONS.items():
+            if dialect_prefix in td_lower and canonical_key in mapping:
+                return mapping[canonical_key]
+        return None
+
+    @classmethod
+    def _compose_from_intents(
+        cls, text: str, target_lang: str
+    ) -> Tuple[Optional[str], List[str]]:
+        lower = f" {text.lower()} "
+        matched_keys: List[str] = []
+        for key, triggers in _INTENT_TRIGGERS:
+            if any(t in lower or t in text for t in triggers):
+                # Avoid redundant 'water' if 'need_water' already matched
+                if key == "water" and "need_water" in matched_keys:
+                    continue
+                matched_keys.append(key)
+
+        if not matched_keys:
+            return None, []
+
+        target_table = PAN_INDIAN_PHRASES.get(target_lang, PAN_INDIAN_PHRASES["en"])
+        parts = [target_table.get(k, PAN_INDIAN_PHRASES["en"].get(k, k)) for k in matched_keys]
+        return " ".join(parts), matched_keys
+
+    @staticmethod
+    def _try_llm_translate(
+        text: str, source_lang: str, target_lang: str
+    ) -> Optional[str]:
+        if os.environ.get("VOXERA_ENABLE_LLM", "0") != "1":
+            return None
+        llm_url = os.environ.get(
+            "VOXERA_LLM_URL", "http://127.0.0.1:20128/v1/chat/completions"
+        )
+        model = os.environ.get("VOXERA_LLM_MODEL", "auto/best-fast")
+        payload = {
+            "model": model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        f"Translate the user's message from '{source_lang}' to '{target_lang}' "
+                        "concisely and naturally. Return ONLY the translated text."
+                    ),
+                },
+                {"role": "user", "content": text},
+            ],
+            "temperature": 0.1,
+            "max_tokens": 120,
+        }
+        try:
+            req = urllib.request.Request(
+                llm_url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=2.0) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                content = data["choices"][0]["message"]["content"].strip()
+                return content or None
+        except Exception:
+            return None
+
+    @classmethod
+    def translate(
+        cls,
+        text: str,
+        source_lang: str,
+        target_lang: str,
+        target_dialect: Optional[str] = None,
+    ) -> TranslationResponse:
+        cleaned = text.strip()
+        lower = cleaned.lower()
+
+        if source_lang == target_lang and not target_dialect:
+            canonical_same = cls.resolve_canonical_key(cleaned, source_lang)
+            translit = (
+                ROMAN_TRANSLITERATIONS.get(target_lang, {}).get(canonical_same, "")
+                if canonical_same
+                else ""
+            )
+            return TranslationResponse(
+                original_text=cleaned,
+                translated_text=cleaned,
+                transliteration=translit,
+                source_language=source_lang,
+                target_language=target_lang,
+                confidence=1.0,
+                translation_tier="same_language",
+                mapped_aac_symbols=cls.extract_aac_symbols(cleaned),
+                sign_language_match=cls._match_sign_language(cleaned, lower),
+            )
+
+        canonical_key = cls.resolve_canonical_key(cleaned, source_lang)
+        translated_text: Optional[str] = None
+        transliteration = ""
+        confidence = 0.98
+        tier = "phrase_matrix"
+
+        if canonical_key:
+            dialect_variant = cls._adapt_to_dialect(canonical_key, target_dialect)
+            if dialect_variant:
+                translated_text = dialect_variant
+                tier = "dialect_adapted"
+            else:
+                target_table = PAN_INDIAN_PHRASES.get(
+                    target_lang, PAN_INDIAN_PHRASES["en"]
+                )
+                translated_text = target_table.get(
+                    canonical_key, PAN_INDIAN_PHRASES["en"].get(canonical_key)
+                )
+            transliteration = ROMAN_TRANSLITERATIONS.get(target_lang, {}).get(
+                canonical_key, ""
+            )
+        else:
+            # Check learned dialect direct standard_text match when target == base_language
+            cls._ensure_learned_loaded()
+            norm = cls._norm_text(cleaned)
+            if norm in cls._learned_dialects:
+                learned = cls._learned_dialects[norm]
+                if learned["base_language"] == target_lang:
+                    translated_text = learned["standard_text"]
+                    confidence = 0.95
+                    tier = "community_learned"
+
+        # Tier 3: Compositional multi-intent translation
+        if not translated_text:
+            composed, matched_keys = cls._compose_from_intents(cleaned, target_lang)
+            if composed:
+                translated_text = composed
+                translit_parts = [
+                    ROMAN_TRANSLITERATIONS.get(target_lang, {}).get(k, "")
+                    for k in matched_keys
+                ]
+                transliteration = " ".join(p for p in translit_parts if p)
+                confidence = 0.88
+                tier = "compositional_intent"
+
+        # Tier 4: Optional local LLM fallback (when VOXERA_ENABLE_LLM=1)
+        if not translated_text:
+            llm_out = cls._try_llm_translate(cleaned, source_lang, target_lang)
+            if llm_out:
+                translated_text = llm_out
+                confidence = 0.86
+                tier = "llm_bridge"
+
+        # Tier 5: Graceful offline fallback
+        if not translated_text:
+            translated_text = f"[{target_lang.upper()}] {cleaned}"
+            confidence = 0.70
+            tier = "offline_fallback"
+
+        aac_symbols = cls.extract_aac_symbols(f"{cleaned} {translated_text}")
+        sign_match = cls._match_sign_language(f"{cleaned} {translated_text}", lower)
+
+        return TranslationResponse(
+            original_text=cleaned,
+            translated_text=translated_text,
+            transliteration=transliteration,
+            source_language=source_lang,
+            target_language=target_lang,
+            confidence=confidence,
+            translation_tier=tier,
+            mapped_aac_symbols=aac_symbols,
+            sign_language_match=sign_match,
+        )
+
+    @staticmethod
+    def _match_sign_language(text: str, lower: str) -> Optional[str]:
+        if "help" in lower or "ಸಹಾಯ" in text or "मदद" in text or "உதவி" in text or "సహాయం" in text:
+            return "isl_need_help"
+        if "water" in lower or "ನೀರು" in text or "ನೀರ್" in text or "पानी" in text or "தண்ணீர்" in text or "నీళ్లు" in text:
+            return "isl_need_water"
+        if "hospital" in lower or "ಆಸ್ಪತ್ರೆ" in text or "अस्पताल" in text or "மருத்துவமனை" in text:
+            return "isl_hospital"
+        if "hello" in lower or "ನಮಸ್ಕಾರ" in text or "नमस्ते" in text or "வணக்கம்" in text or "నమస్కారం" in text:
+            return "isl_hello"
+        if "thank" in lower or "ಧನ್ಯವಾದ" in text or "धन्यवाद" in text or "நன்றி" in text:
+            return "isl_thank_you"
+        if "pain" in lower or "ನೋವು" in text or "दर्द" in text or "வலி" in text:
+            return "isl_pain"
+        if "doctor" in lower or "ವೈದ್ಯ" in text or "डॉक्टर" in text:
+            return "isl_doctor"
+        if "emergency" in lower or "ತುರ್ತು" in text or "आपातकालीन" in text:
+            return "isl_emergency"
+        return None
+
+    @staticmethod
+    def extract_aac_symbols(text: str) -> List[str]:
+        lower = text.lower()
+        symbols: List[str] = []
+        for word, sym in AAC_KEYWORDS.items():
+            if (word in lower or word in text) and sym not in symbols:
+                symbols.append(sym)
+        return symbols

@@ -1,0 +1,28 @@
+1
+00:00:00,160 --> 00:00:01,021
+Meet Voxera!
+
+2
+00:00:02,303 --> 00:00:04,231
+One shared room, four modalities,
+
+3
+00:00:04,231 --> 00:00:06,217
+built for real-time accessibility.
+
+4
+00:00:07,660 --> 00:00:09,683
+Speak naturally in twenty-two Indic
+
+5
+00:00:09,683 --> 00:00:11,647
+languages and eighty-six dialects.
+
+6
+00:00:13,017 --> 00:00:14,517
+Tap visual symbol boards to
+
+7
+00:00:14,517 --> 00:00:16,239
+communicate with zero friction.
+

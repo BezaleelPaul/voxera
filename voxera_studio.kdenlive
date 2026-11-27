@@ -1,0 +1,101 @@
+<?xml version="1.0" ?>
+<mlt LC_NUMERIC="C" version="7.36.1" title="voxera_studio.kdenlive" producer="main_bin">
+  <profile description="HD 1080p 30 fps" width="1920" height="1080" progressive="1" sample_aspect_num="1" sample_aspect_den="1" display_aspect_num="16" display_aspect_den="9" frame_rate_num="30" frame_rate_den="1" colorspace="709"/>
+  <producer id="producer_v0" in="0" out="719">
+    <property name="resource">/home/bezaleelpaul/Projects/voxera/voxera_3d_master.mp4</property>
+    <property name="mlt_service">avformat</property>
+    <property name="kdenlive:clipname">voxera_3d_master.mp4</property>
+    <filter>
+      <property name="mlt_service">avfilter.eq</property>
+      <property name="av.brightness">0.000</property>
+      <property name="av.contrast">1.080</property>
+      <property name="av.saturation">1.120</property>
+    </filter>
+    <filter>
+      <property name="mlt_service">avfilter.unsharp</property>
+      <property name="av.lx">5</property>
+      <property name="av.ly">5</property>
+      <property name="av.la">0.40</property>
+    </filter>
+    <filter>
+      <property name="mlt_service">affine</property>
+      <property name="transition.rect">0=-19 -11 1958 1101 100%</property>
+      <property name="transition.scale">102%</property>
+    </filter>
+  </producer>
+  <producer id="producer_v1" in="0" out="749">
+    <property name="resource">/home/bezaleelpaul/Projects/voxera/voxera_product_launch_v2.mp4</property>
+    <property name="mlt_service">avformat</property>
+    <property name="kdenlive:clipname">voxera_product_launch_v2.mp4</property>
+    <filter>
+      <property name="mlt_service">avfilter.eq</property>
+      <property name="av.brightness">0.000</property>
+      <property name="av.contrast">1.080</property>
+      <property name="av.saturation">1.120</property>
+    </filter>
+    <filter>
+      <property name="mlt_service">avfilter.unsharp</property>
+      <property name="av.lx">5</property>
+      <property name="av.ly">5</property>
+      <property name="av.la">0.40</property>
+    </filter>
+    <filter>
+      <property name="mlt_service">affine</property>
+      <property name="transition.rect">0=-19 -11 1958 1101 100%</property>
+      <property name="transition.scale">102%</property>
+    </filter>
+  </producer>
+  <producer id="producer_title" in="0" out="179">
+    <property name="mlt_service">kdenlivetitle</property>
+    <property name="xmldata">&lt;kdenlivetitle duration="180" LC_NUMERIC="C" width="1920" height="1080" out="179"&gt;&lt;item type="QGraphicsTextItem" z-index="0"&gt;&lt;position x="80" y="940"&gt;&lt;transform&gt;1,0,0,0,1,0,0,0,1&lt;/transform&gt;&lt;/position&gt;&lt;content font-italic="0" font-underline="0" font-weight="75" font="Sans Serif" font-pixel-size="42" font-color="255,255,255,255" shadow="1;#99000000;3;3;3"&gt;VOXERA — India Runs on Voice&lt;/content&gt;&lt;/item&gt;&lt;/kdenlivetitle&gt;</property>
+    <property name="kdenlive:clipname">Title Overlay</property>
+  </producer>
+  <producer id="producer_a0" in="0" out="750">
+    <property name="resource">/home/bezaleelpaul/.gemini/antigravity-cli/brain/3ea3fdc6-c390-4e77-8a4c-e9bb633cfb3d/scratch/voxera-video/voxera_pedalboard_master.wav</property>
+    <property name="mlt_service">avformat</property>
+    <property name="kdenlive:clipname">voxera_pedalboard_master.wav</property>
+  </producer>
+  <playlist id="main_bin">
+    <property name="xml_retain">1</property>
+    <entry producer="producer_v0" in="0" out="719"/>
+    <entry producer="producer_v1" in="0" out="749"/>
+    <entry producer="producer_title" in="0" out="179"/>
+    <entry producer="producer_a0" in="0" out="750"/>
+  </playlist>
+  <producer id="black_track" in="0" out="1454">
+    <property name="mlt_service">color</property>
+    <property name="resource">0x000000ff</property>
+  </producer>
+  <playlist id="playlist_v1">
+    <entry producer="producer_v0" in="0" out="719"/>
+  </playlist>
+  <playlist id="playlist_v1b">
+    <blank length="705"/>
+    <entry producer="producer_v1" in="0" out="749"/>
+  </playlist>
+  <playlist id="playlist_v2">
+    <entry producer="producer_title" in="0" out="179"/>
+  </playlist>
+  <playlist id="playlist_a1">
+    <entry producer="producer_a0" in="0" out="750"/>
+  </playlist>
+  <tractor id="tractor_main" in="0" out="1454">
+    <property name="kdenlive:projectTractor">1</property>
+    <track producer="black_track"/>
+    <track producer="playlist_v1" hide="audio"/>
+    <track producer="playlist_v1b" hide="audio"/>
+    <track producer="playlist_v2"/>
+    <track producer="playlist_a1" hide="video"/>
+    <transition in="705" out="719">
+      <property name="mlt_service">luma</property>
+      <property name="a_track">1</property>
+      <property name="b_track">2</property>
+    </transition>
+    <transition in="0" out="179">
+      <property name="mlt_service">qtblend</property>
+      <property name="a_track">1</property>
+      <property name="b_track">3</property>
+      <property name="compositing">0</property>
+    </transition>
+  </tractor>
+</mlt>

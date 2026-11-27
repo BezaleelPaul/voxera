@@ -1,0 +1,42 @@
+[
+  {
+    "id": "sample-1",
+    "base_language": "kn",
+    "dialect_name": "North Karnataka (Hubli / Dharwad / Belagavi)",
+    "standard_text": "ನನಗೆ ನೀರು ಬೇಕು",
+    "dialect_text": "ನನಗ ನೀರ್ ಬೇಕ್ರೀ",
+    "audio_sample_url": null,
+    "contributor_name": "Suresh K",
+    "timestamp": "2026-11-25T14:30:00Z"
+  },
+  {
+    "id": "sample-2",
+    "base_language": "kn",
+    "dialect_name": "Coastal / Kundapura Kannada",
+    "standard_text": "ನೀವು ಹೇಗಿದ್ದೀರಿ?",
+    "dialect_text": "ಎಂಥಾ ಸಮಾಚಾರ? ಹೇಗಿದ್ದೀರಿ?",
+    "audio_sample_url": null,
+    "contributor_name": "Pooja H",
+    "timestamp": "2026-11-25T14:35:00Z"
+  },
+  {
+    "id": "sample-3",
+    "base_language": "hi",
+    "dialect_name": "Bhojpuri",
+    "standard_text": "आप कैसे हैं?",
+    "dialect_text": "का हाल बा?",
+    "audio_sample_url": null,
+    "contributor_name": "Amit S",
+    "timestamp": "2026-11-25T14:40:00Z"
+  },
+  {
+    "id": "sample-4",
+    "base_language": "ta",
+    "dialect_name": "Madurai Tamil",
+    "standard_text": "நீங்கள் எப்படி இருக்கிறீர்கள்?",
+    "dialect_text": "எப்படி இருக்கீங்கணே?",
+    "audio_sample_url": null,
+    "contributor_name": "Karthik M",
+    "timestamp": "2026-11-25T14:45:00Z"
+  }
+]

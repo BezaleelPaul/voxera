@@ -1,0 +1,5 @@
+id,base_language,dialect_name,standard_text,dialect_text,audio_sample_url,contributor_name,timestamp
+sample-1,kn,North Karnataka (Hubli / Dharwad / Belagavi),ನನಗೆ ನೀರು ಬೇಕು,ನನಗ ನೀರ್ ಬೇಕ್ರೀ,,Suresh K,2026-11-25T14:30:00Z
+sample-2,kn,Coastal / Kundapura Kannada,ನೀವು ಹೇಗಿದ್ದೀರಿ?,ಎಂಥಾ ಸಮಾಚಾರ? ಹೇಗಿದ್ದೀರಿ?,,Pooja H,2026-11-25T14:35:00Z
+sample-3,hi,Bhojpuri,आप कैसे हैं?,का हाल बा?,,Amit S,2026-11-25T14:40:00Z
+sample-4,ta,Madurai Tamil,நீங்கள் எப்படி இருக்கிறீர்கள்?,எப்படி இருக்கீங்கணே?,,Karthik M,2026-11-25T14:45:00Z
