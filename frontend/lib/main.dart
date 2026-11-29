@@ -50,6 +50,15 @@ class VoxeraApp extends ConsumerWidget {
           ),
           themeMode: profile.highContrast ? ThemeMode.dark : ThemeMode.system,
           routerConfig: appRouter,
+          builder: (context, child) {
+            final mediaQuery = MediaQuery.of(context);
+            return MediaQuery(
+              data: mediaQuery.copyWith(
+                textScaler: TextScaler.linear(profile.textScale),
+              ),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
         ),
       ),
     );

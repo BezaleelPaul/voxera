@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/constants/app_constants.dart';
 import '../core/theme/app_theme.dart';
 import '../providers/room_provider.dart';
-import '../services/tts_service.dart';
 
 class DialectLabScreen extends ConsumerStatefulWidget {
   const DialectLabScreen({super.key});
@@ -32,10 +31,10 @@ class _DialectLabScreenState extends ConsumerState<DialectLabScreen> with Single
   int _currentEpoch = 0;
   int _totalEpochs = 5;
   double _currentLoss = 2.45;
-  double _initialLoss = 2.45;
-  double _targetLoss = 0.32;
-  double _werBefore = 41.5;
-  double _werAfter = 8.2;
+  final double _initialLoss = 2.45;
+  final double _targetLoss = 0.32;
+  final double _werBefore = 41.5;
+  final double _werAfter = 8.2;
   bool _trainingCompleted = false;
   String _selectedBaseModel = 'ai4bharat/indicwav2vec-v1';
   Map<String, dynamic>? _lastTrainingResult;

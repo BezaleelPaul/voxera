@@ -179,8 +179,13 @@ class RoomNotifier extends Notifier<ActiveRoomState> {
   }
 
   void leaveRoom() {
+    final roomId = state.room?.roomId;
+    final userId = ref.read(profileProvider).userId;
     _ws.disconnect();
     state = ActiveRoomState();
+    if (roomId != null && userId.isNotEmpty) {
+      _api.leaveRoom(roomId, userId);
+    }
   }
 }
 

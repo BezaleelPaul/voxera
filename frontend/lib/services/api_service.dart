@@ -56,6 +56,14 @@ class ApiService {
     throw Exception('Failed to join room: ${response.body}');
   }
 
+  Future<void> leaveRoom(String roomId, String userId) async {
+    try {
+      await http.post(Uri.parse('$baseUrl/api/v1/rooms/$roomId/leave/$userId'));
+    } catch (_) {
+      // Best-effort leave notification
+    }
+  }
+
   Future<List<CanonicalMessage>> getMessages(String roomId) async {
     final response = await http.get(Uri.parse('$baseUrl/api/v1/rooms/$roomId/messages'));
     if (response.statusCode == 200) {
@@ -97,6 +105,7 @@ class ApiService {
     required String text,
     required String sourceLang,
     required String targetLang,
+    String? targetDialect,
   }) async {
     final response = await http.post(
       Uri.parse('$baseUrl/api/v1/translate'),
@@ -105,12 +114,24 @@ class ApiService {
         'text': text,
         'source_language': sourceLang,
         'target_language': targetLang,
+        if (targetDialect != null && targetDialect.isNotEmpty)
+          'target_dialect': targetDialect,
       }),
     );
     if (response.statusCode == 200) {
       return jsonDecode(response.body);
     }
     throw Exception('Failed to translate: ${response.body}');
+  }
+
+  Future<Map<String, dynamic>> getModelStatus() async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/v1/translate/model-status'),
+    );
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body);
+    }
+    return {'enabled': false, 'reachable': false};
   }
 
   Future<List<ISLPhrase>> getISLPhrases({String? query}) async {
@@ -296,5 +317,31 @@ class ApiService {
       return jsonDecode(response.body);
     }
     throw Exception('Failed to process voice flow: ${response.body}');
+  }
+
+  Future<void> submitTranslationFeedback({
+    required String originalText,
+    required String detectedLanguage,
+    String? manualSourceLanguage,
+    required String targetLanguage,
+    required String translatedText,
+    required bool intended,
+  }) async {
+    try {
+      await http.post(
+        Uri.parse('$baseUrl/api/v1/translate/feedback'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'original_text': originalText,
+          'detected_language': detectedLanguage,
+          'manual_source_language': manualSourceLanguage,
+          'target_language': targetLanguage,
+          'translated_text': translatedText,
+          'intended': intended,
+        }),
+      );
+    } catch (_) {
+      // Non-blocking feedback logging
+    }
   }
 }

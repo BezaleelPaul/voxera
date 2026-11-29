@@ -190,11 +190,11 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
 
             // 5 Bharat Cities & Tracks Carousel
             SizedBox(
-              height: 128,
+              height: 148,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: _tracks.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
                 itemBuilder: (context, idx) {
                   final t = _tracks[idx];
                   final isSel = idx == _selectedIdx;
@@ -227,11 +227,15 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
                           const SizedBox(height: 4),
                           Text(
                             t['title'] ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.inkDark),
                           ),
                           const Spacer(),
                           Text(
                             t['languages'] ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 11, color: AppTheme.primaryTeal, fontWeight: FontWeight.w600),
                           ),
                         ],

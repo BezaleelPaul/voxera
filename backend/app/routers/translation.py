@@ -1,9 +1,24 @@
+from datetime import datetime, timezone
+from typing import Optional
+import uuid
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+from ..db.storage import VoxeraStorage
 from ..models.schemas import TranslationRequest, TranslationResponse
 from ..services.translation import TranslationService
 from ..services.indic_lexicon import PAN_INDIAN_PHRASES, ROMAN_TRANSLITERATIONS
 
 router = APIRouter(prefix="/api/v1/translate", tags=["Translation"])
+_storage = VoxeraStorage()
+
+
+class TranslationFeedbackRequest(BaseModel):
+    original_text: str
+    detected_language: str = "auto"
+    manual_source_language: Optional[str] = None
+    target_language: str
+    translated_text: str
+    intended: bool = True
 
 
 @router.post("", response_model=TranslationResponse)
@@ -14,6 +29,12 @@ def translate_text(payload: TranslationRequest):
         target_lang=payload.target_language,
         target_dialect=payload.target_dialect,
     )
+
+
+@router.get("/model-status")
+def get_model_status():
+    """Returns custom local LLM bridge configuration and reachability."""
+    return TranslationService.get_llm_status()
 
 
 @router.get("/phrasebook/{lang_code}")
@@ -40,3 +61,27 @@ def get_offline_phrasebook(lang_code: str):
         "count": len(entries),
         "entries": entries,
     }
+
+
+@router.post("/feedback")
+def submit_translation_feedback(payload: TranslationFeedbackRequest):
+    """Store user confirmation or manual language correction for continuous improvement."""
+    item = {
+        "id": str(uuid.uuid4()),
+        "original_text": payload.original_text.strip(),
+        "detected_language": payload.detected_language,
+        "manual_source_language": payload.manual_source_language,
+        "target_language": payload.target_language,
+        "translated_text": payload.translated_text.strip(),
+        "intended": payload.intended,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _storage.save_translation_feedback(item)
+    return {"status": "saved", "item": item}
+
+
+@router.get("/feedback")
+def list_translation_feedback(limit: int = 100):
+    """Fetch collected translation confirmations and manual corrections."""
+    items = _storage.list_translation_feedback(limit=limit)
+    return {"count": len(items), "items": items}

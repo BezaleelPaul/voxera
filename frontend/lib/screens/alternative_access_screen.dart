@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme/app_theme.dart';
+import '../providers/profile_provider.dart';
 import '../providers/switch_scanning_provider.dart';
 import '../providers/room_provider.dart';
-import '../services/tts_service.dart';
 
 class AlternativeAccessScreen extends ConsumerStatefulWidget {
   const AlternativeAccessScreen({super.key});
@@ -26,9 +26,10 @@ class _AlternativeAccessScreenState extends ConsumerState<AlternativeAccessScree
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      final scanSpeedMs = ref.read(profileProvider).scanningSpeedMs;
       ref.read(switchScanningProvider.notifier).configure(
         totalItems: _quickActions.length,
-        speedMs: 1400,
+        speedMs: scanSpeedMs,
       );
       ref.read(switchScanningProvider.notifier).startScanning();
     });
@@ -71,7 +72,7 @@ class _AlternativeAccessScreenState extends ConsumerState<AlternativeAccessScree
           // Header explanation
           Container(
             padding: const EdgeInsets.all(16),
-            color: Colors.deepOrange.withOpacity(0.08),
+            color: Colors.deepOrange.withValues(alpha: 0.08),
             child: Row(
               children: [
                 const Icon(Icons.alt_route, color: Colors.deepOrange, size: 28),
@@ -127,7 +128,7 @@ class _AlternativeAccessScreenState extends ConsumerState<AlternativeAccessScree
                 return AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
                   decoration: BoxDecoration(
-                    color: isCurrent ? AppTheme.highContrastYellow : item['color'].withOpacity(0.08),
+                    color: isCurrent ? AppTheme.highContrastYellow : item['color'].withValues(alpha: 0.08),
                     border: Border.all(
                       color: isCurrent ? Colors.black : item['color'],
                       width: isCurrent ? 5 : 2,
@@ -136,7 +137,7 @@ class _AlternativeAccessScreenState extends ConsumerState<AlternativeAccessScree
                     boxShadow: isCurrent
                         ? [
                             BoxShadow(
-                              color: Colors.black.withOpacity(0.3),
+                              color: Colors.black.withValues(alpha: 0.3),
                               blurRadius: 12,
                               offset: const Offset(0, 4),
                             ),
@@ -185,7 +186,7 @@ class _AlternativeAccessScreenState extends ConsumerState<AlternativeAccessScree
             decoration: BoxDecoration(
               color: Colors.white,
               boxShadow: [
-                BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 8, offset: const Offset(0, -3)),
+                BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 8, offset: const Offset(0, -3)),
               ],
             ),
             child: SafeArea(

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:skeletonizer/skeletonizer.dart';
@@ -8,7 +7,7 @@ import '../core/theme/app_theme.dart';
 import '../models/room_state.dart';
 import '../providers/profile_provider.dart';
 import '../providers/room_provider.dart';
-import '../services/tts_service.dart';
+import '../services/speech_service.dart';
 import '../widgets/voxera_ui.dart';
 
 class HomeDashboardScreen extends ConsumerStatefulWidget {
@@ -19,20 +18,235 @@ class HomeDashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
-  final ScrollController _scrollController = ScrollController();
+  final SpeechRecognitionService _speech = SpeechRecognitionService();
   List<RoomState> _activeRooms = [];
   bool _isLoadingRooms = false;
+
+  // Quick Home Mic state
+  bool _isHoldingMic = false;
+  bool _isTranslating = false;
+  bool _showTypeInput = false;
+  bool _showMoreTools = false;
+  final TextEditingController _typeCtrl = TextEditingController();
+  String _targetLang = 'en';
+  String _detectedLang = 'auto';
+  String _spokenText = '';
+  String _translatedText = '';
+  bool? _feedbackGiven;
 
   @override
   void initState() {
     super.initState();
+    final profile = ref.read(profileProvider);
+    _targetLang = profile.preferredLanguage.isNotEmpty ? profile.preferredLanguage : 'en';
     _fetchActiveRooms();
   }
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _typeCtrl.dispose();
     super.dispose();
+  }
+
+  String _languageName(String code) {
+    if (code == 'auto' || code.isEmpty) return 'Auto-Detect';
+    final match = AppConstants.indianLanguages.where((l) => l.code == code);
+    return match.isNotEmpty ? match.first.nameEnglish : code.toUpperCase();
+  }
+
+  Future<void> _onMicPressDown() async {
+    setState(() {
+      _isHoldingMic = true;
+      _spokenText = 'Listening... Speak in any language';
+      _translatedText = '';
+      _feedbackGiven = null;
+    });
+
+    await _speech.startListening(
+      languageCode: 'auto',
+      onResult: (words, isFinal) {
+        if (!mounted) return;
+        setState(() => _spokenText = words);
+        if (isFinal) {
+          _translateQuickSpeech(words);
+        }
+      },
+    );
+  }
+
+  Future<void> _onMicPressUp() async {
+    setState(() => _isHoldingMic = false);
+    await _speech.stopListening();
+    if (!mounted) return;
+    if (_spokenText.isNotEmpty && !_spokenText.startsWith('Listening')) {
+      if (!_isTranslating && _translatedText.isEmpty) {
+        _translateQuickSpeech(_spokenText);
+      }
+    } else {
+      setState(() {
+        _spokenText = 'No speech detected — hold mic & speak, or tap Push-to-Talk below.';
+      });
+    }
+  }
+
+  Future<void> _translateQuickSpeech(String text, {String sourceOverride = 'auto'}) async {
+    if (text.trim().isEmpty) return;
+    setState(() {
+      _isTranslating = true;
+      _feedbackGiven = null;
+    });
+
+    try {
+      final res = await ref.read(apiServiceProvider).translate(
+        text: text,
+        sourceLang: sourceOverride,
+        targetLang: _targetLang,
+      );
+      final detected = (res['source_language'] ?? sourceOverride).toString();
+      final translated = (res['translated_text'] ?? '').toString();
+      if (!mounted) return;
+      setState(() {
+        _detectedLang = detected;
+        _translatedText = translated;
+        _isTranslating = false;
+      });
+      if (translated.isNotEmpty) {
+        ref.read(ttsServiceProvider).speak(translated, language: _targetLang);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isTranslating = false);
+    }
+  }
+
+  Future<void> _confirmHomeFeedback() async {
+    setState(() => _feedbackGiven = true);
+    await ref.read(apiServiceProvider).submitTranslationFeedback(
+      originalText: _spokenText,
+      detectedLanguage: _detectedLang,
+      targetLanguage: _targetLang,
+      translatedText: _translatedText,
+      intended: true,
+    );
+    if (mounted) {
+      showVoxeraToast(context, title: 'Saved', subtitle: 'Confirmed translation accuracy');
+    }
+  }
+
+  Future<void> _openHomeManualFixSheet() async {
+    String manualSource = _detectedLang == 'auto' ? 'kn' : _detectedLang;
+    String manualTarget = _targetLang;
+    final editCtrl = TextEditingController(text: _spokenText);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                20,
+                20,
+                MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Fix Language Conversion',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Pick which language you spoke and which language to convert to.',
+                    style: TextStyle(fontSize: 12.5, color: AppTheme.inkMuted),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: editCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Spoken / Input Text',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: manualSource,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'From',
+                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          ),
+                          items: AppConstants.indianLanguages
+                              .map((l) => DropdownMenuItem(value: l.code, child: Text(l.nameEnglish, overflow: TextOverflow.ellipsis)))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setSheetState(() => manualSource = v);
+                          },
+                        ),
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 8),
+                        child: Icon(Icons.arrow_forward_rounded, size: 20, color: AppTheme.primaryTeal),
+                      ),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: manualTarget,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'To',
+                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          ),
+                          items: AppConstants.indianLanguages
+                              .map((l) => DropdownMenuItem(value: l.code, child: Text(l.nameEnglish, overflow: TextOverflow.ellipsis)))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setSheetState(() => manualTarget = v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: () async {
+                      final correctedInput = editCtrl.text.trim();
+                      if (correctedInput.isEmpty) return;
+                      Navigator.pop(ctx);
+                      setState(() {
+                        _spokenText = correctedInput;
+                        _targetLang = manualTarget;
+                      });
+                      await _translateQuickSpeech(correctedInput, sourceOverride: manualSource);
+                      setState(() => _feedbackGiven = false);
+                      await ref.read(apiServiceProvider).submitTranslationFeedback(
+                        originalText: correctedInput,
+                        detectedLanguage: _detectedLang,
+                        manualSourceLanguage: manualSource,
+                        targetLanguage: manualTarget,
+                        translatedText: _translatedText,
+                        intended: false,
+                      );
+                    },
+                    icon: const Icon(Icons.translate_rounded, size: 18),
+                    label: const Text('Convert & Speak'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+    editCtrl.dispose();
   }
 
   Future<void> _fetchActiveRooms() async {
@@ -114,64 +328,52 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
           RefreshIndicator(
             onRefresh: _fetchActiveRooms,
             child: SingleChildScrollView(
-              controller: _scrollController,
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 108),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildStatusAndSearchBar(profile, hc, isDark)
-                      .animate()
-                      .fadeIn(duration: 300.ms)
-                      .slideY(begin: 0.08, end: 0),
+                  _buildQuickHoldMicCard(hc, isDark),
                   const SizedBox(height: 14),
-                  _buildProfileHeaderCard(profile, hc, isDark)
-                      .animate()
-                      .fadeIn(delay: 60.ms, duration: 320.ms)
-                      .slideY(begin: 0.08, end: 0),
-                  const SizedBox(height: 16),
-                  AnimatedBuilder(
-                    animation: _scrollController,
-                    builder: (_, child) {
-                      final offset = _scrollController.hasClients ? _scrollController.offset : 0.0;
-                      final dy = (offset * 0.08).clamp(-12.0, 24.0);
-                      return Transform.translate(offset: Offset(0, dy), child: child);
-                    },
-                    child: VoxeraMovingBorder(
-                      enabled: !hc,
-                      child: VoxeraTiltCard(
-                        enabled: !hc,
-                        maxTilt: 0.05,
-                        child: _buildHeroConfluenceCard(context, hc),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: () => setState(() => _showMoreTools = !_showMoreTools),
+                      icon: Icon(
+                        _showMoreTools ? Icons.keyboard_arrow_up_rounded : Icons.apps_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        _showMoreTools ? 'Hide Tools & Rooms' : 'More Tools & Rooms',
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                       ),
                     ),
-                  )
-                      .animate()
-                      .fadeIn(delay: 120.ms, duration: 480.ms)
-                      .slideY(begin: 0.14, end: 0, curve: Curves.easeOutCubic)
-                      .scale(begin: const Offset(0.95, 0.95), end: const Offset(1, 1), curve: Curves.easeOutCubic),
-                  const SizedBox(height: 22),
-                  _buildSectionHeader(
-                    title: 'Multimodal Access Tools',
-                    actionLabel: 'Customize',
-                    actionIcon: Icons.tune_rounded,
-                    onAction: () => context.push('/accessibility'),
                   ),
-                  const SizedBox(height: 10),
-                  _buildToolsBentoGrid(context, hc, isDark),
-                  const SizedBox(height: 22),
-                  _buildSectionHeader(
-                    title: '5 Bharat Impact Tracks',
-                    actionLabel: 'Explore All',
-                    actionIcon: Icons.arrow_forward_rounded,
-                    onAction: () => context.push('/bharat-tracks'),
-                  ),
-                  const SizedBox(height: 10),
-                  _buildBharatTracksStrip(context, hc),
-                  const SizedBox(height: 22),
-                  _buildQuickEmergencySection(profile, hc, isDark),
-                  const SizedBox(height: 22),
-                  _buildActiveRoomsSection(context, hc),
+                  if (_showMoreTools) ...[
+                    const SizedBox(height: 10),
+                    _buildHeroConfluenceCard(context, hc),
+                    const SizedBox(height: 16),
+                    _buildSectionHeader(
+                      title: 'Multimodal Access Tools',
+                      actionLabel: 'Customize',
+                      actionIcon: Icons.tune_rounded,
+                      onAction: () => context.push('/accessibility'),
+                    ),
+                    const SizedBox(height: 8),
+                    _buildToolsBentoGrid(context, hc, isDark),
+                    const SizedBox(height: 16),
+                    _buildSectionHeader(
+                      title: '5 Bharat Impact Tracks',
+                      actionLabel: 'Explore All',
+                      actionIcon: Icons.arrow_forward_rounded,
+                      onAction: () => context.push('/bharat-tracks'),
+                    ),
+                    const SizedBox(height: 8),
+                    _buildBharatTracksStrip(context, hc),
+                    const SizedBox(height: 16),
+                    _buildQuickEmergencySection(profile, hc, isDark),
+                    const SizedBox(height: 16),
+                    _buildActiveRoomsSection(context, hc),
+                  ],
                 ],
               ),
             ),
@@ -179,139 +381,254 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
           Positioned(
             left: 16,
             right: 16,
-            bottom: 14,
-            child: _buildFloatingDock(context, profile, hc)
-                .animate()
-                .fadeIn(delay: 260.ms, duration: 420.ms)
-                .slideY(begin: 0.4, end: 0, curve: Curves.easeOutCubic),
+            bottom: 12,
+            child: _buildFloatingDock(context, profile, hc),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildStatusAndSearchBar(dynamic profile, bool hc, bool isDark) {
-    return Row(
-      children: [
-        Expanded(
-          child: VoxeraSurfaceCard(
-            highContrast: hc,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-            borderRadius: 16,
-            onTap: () => VoxeraQuickCommandSheet.show(
-              context,
-              preferredLanguage: profile.preferredLanguage,
-              ttsService: ref.read(ttsServiceProvider),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.search_rounded, size: 19, color: AppTheme.primaryTeal),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Search tools, 22 languages, or SOS...',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white70 : AppTheme.inkMuted,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF00E676).withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.circle, size: 7, color: Color(0xFF00C853)),
-                      SizedBox(width: 4),
-                      Text(
-                        '86 Dialects',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF008940)),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildProfileHeaderCard(dynamic profile, bool hc, bool isDark) {
-    final langName = AppConstants.supportedLanguages[profile.preferredLanguage] ?? profile.preferredLanguage;
-    final dialectName = profile.preferredDialect ?? 'Standard';
-
+  Widget _buildQuickHoldMicCard(bool hc, bool isDark) {
     return VoxeraSurfaceCard(
       highContrast: hc,
-      padding: const EdgeInsets.all(16),
-      child: Row(
+      padding: const EdgeInsets.all(14),
+      borderRadius: 18,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppTheme.primaryTeal, AppTheme.secondaryIndigo],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              profile.displayName.isNotEmpty ? profile.displayName[0].toUpperCase() : 'V',
-              style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Namaste, ${profile.displayName}',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryTeal.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(999),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '$langName • $dialectName',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: isDark ? Colors.white70 : AppTheme.inkMuted,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 6),
-                Row(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    VoxeraModalityBadge(modality: profile.inputMethod, compact: true),
-                    const SizedBox(width: 6),
+                    const Icon(Icons.auto_awesome_rounded, size: 13, color: AppTheme.primaryTeal),
+                    const SizedBox(width: 4),
                     Text(
-                      '→ ${profile.outputMethod.replaceAll('_', ' ').toUpperCase()}',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: isDark ? Colors.white60 : AppTheme.inkMuted,
+                      _detectedLang == 'auto'
+                          ? 'Auto-Detect'
+                          : _languageName(_detectedLang),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.primaryTeal,
                       ),
                     ),
                   ],
                 ),
-              ],
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.arrow_forward_rounded, size: 14, color: AppTheme.inkMuted),
+              const SizedBox(width: 8),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey('home_target_$_targetLang'),
+                  initialValue: _targetLang,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Translate To',
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  ),
+                  items: AppConstants.indianLanguages
+                      .map((l) => DropdownMenuItem(value: l.code, child: Text(l.nameEnglish, overflow: TextOverflow.ellipsis)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _targetLang = v);
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Center(
+            child: GestureDetector(
+              onTapDown: (_) => _onMicPressDown(),
+              onTapUp: (_) => _onMicPressUp(),
+              onTapCancel: _onMicPressUp,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: _isHoldingMic ? 148 : 134,
+                height: _isHoldingMic ? 148 : 134,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: _isHoldingMic
+                        ? [AppTheme.saffronGlow, AppTheme.errorCoral]
+                        : [AppTheme.primaryTeal, AppTheme.secondaryIndigo],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: (_isHoldingMic ? AppTheme.saffronGlow : AppTheme.primaryTeal).withValues(alpha: 0.34),
+                      blurRadius: _isHoldingMic ? 26 : 16,
+                      spreadRadius: _isHoldingMic ? 5 : 1,
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      _isHoldingMic ? Icons.graphic_eq_rounded : Icons.mic_rounded,
+                      color: Colors.white,
+                      size: 44,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _isHoldingMic ? 'RELEASE' : 'HOLD TO SPEAK',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.7,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-          IconButton(
-            onPressed: () => context.push('/language'),
-            tooltip: 'Switch Language / Dialect',
-            icon: const Icon(Icons.translate_rounded, color: AppTheme.primaryTeal),
+          const SizedBox(height: 10),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => setState(() => _showTypeInput = !_showTypeInput),
+              icon: Icon(_showTypeInput ? Icons.close_rounded : Icons.keyboard_rounded, size: 16),
+              label: Text(
+                _showTypeInput ? 'Hide keyboard' : 'Type instead',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ),
           ),
+          if (_showTypeInput) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _typeCtrl,
+                    decoration: const InputDecoration(
+                      hintText: 'Type in any language...',
+                      isDense: true,
+                    ),
+                    onSubmitted: (val) {
+                      final t = val.trim();
+                      if (t.isNotEmpty) {
+                        _typeCtrl.clear();
+                        setState(() => _spokenText = t);
+                        _translateQuickSpeech(t);
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () {
+                    final t = _typeCtrl.text.trim();
+                    if (t.isNotEmpty) {
+                      _typeCtrl.clear();
+                      setState(() => _spokenText = t);
+                      _translateQuickSpeech(t);
+                    }
+                  },
+                  child: const Text('Go'),
+                ),
+              ],
+            ),
+          ],
+          if (_spokenText.isNotEmpty || _isTranslating) ...[
+            const SizedBox(height: 12),
+            Text(
+              _spokenText,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            if (_isTranslating) ...[
+              const SizedBox(height: 8),
+              const Center(
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            ],
+            if (_translatedText.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      _translatedText,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.primaryTeal,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton.filledTonal(
+                    onPressed: () => ref.read(ttsServiceProvider).speak(_translatedText, language: _targetLang),
+                    icon: const Icon(Icons.volume_up_rounded, size: 18),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Replay Audio',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.white.withValues(alpha: 0.06) : AppTheme.surfaceCream2,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _feedbackGiven == true
+                            ? 'Confirmed — saved'
+                            : _feedbackGiven == false
+                                ? 'Corrected & saved'
+                                : 'Did this reply as you intended?',
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    if (_feedbackGiven == null) ...[
+                      TextButton(
+                        onPressed: _confirmHomeFeedback,
+                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        child: const Text('Yes', style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                      FilledButton.tonal(
+                        onPressed: _openHomeManualFixSheet,
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        child: const Text('No, fix', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                      ),
+                    ] else
+                      IconButton(
+                        onPressed: _openHomeManualFixSheet,
+                        icon: const Icon(Icons.edit_rounded, size: 16),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
         ],
       ),
     );
@@ -319,7 +636,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
 
   Widget _buildHeroConfluenceCard(BuildContext context, bool hc) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: hc
             ? null
@@ -329,15 +646,15 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                 colors: [Color(0xFF034F46), Color(0xFF0038A8)],
               ),
         color: hc ? Colors.black : null,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         border: hc ? Border.all(color: AppTheme.highContrastYellow, width: 3) : null,
         boxShadow: hc
             ? null
             : [
                 BoxShadow(
-                  color: AppTheme.primaryTeal.withValues(alpha: 0.28),
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
+                  color: AppTheme.primaryTeal.withValues(alpha: 0.22),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
                 ),
               ],
       ),
@@ -347,7 +664,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(999),
@@ -355,99 +672,65 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.hub_rounded, size: 13, color: AppTheme.accentAmber),
-                    SizedBox(width: 6),
+                    Icon(Icons.hub_rounded, size: 12, color: AppTheme.accentAmber),
+                    SizedBox(width: 5),
                     Text(
                       'LIVE MULTIMODAL CONFLUENCE',
-                      style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.7),
+                      style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.6),
                     ),
                   ],
                 ),
               ),
               const Spacer(),
-              const VoxeraWaveform(isActive: false, color: AppTheme.accentAmber, height: 18),
+              const VoxeraWaveform(isActive: false, color: AppTheme.accentAmber, height: 16),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           const Text(
             'One Room. Four Modalities.',
-            style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, height: 1.15),
+            style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800, height: 1.15),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
-            'Speak in your dialect, tap AAC symbols, or sign in ISL—every participant receives their preferred output instantly.',
-            style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 13, height: 1.45),
+            'Voice, AAC symbols, ISL signs & text — translated live for every participant.',
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12.5, height: 1.35),
           ),
-          const SizedBox(height: 14),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _buildParticipantChip('Ravi', 'Kannada Voice'),
-                const SizedBox(width: 8),
-                _buildParticipantChip('Sarah', 'English Voice'),
-                const SizedBox(width: 8),
-                _buildParticipantChip('Kiran', 'AAC Symbols'),
-                const SizedBox(width: 8),
-                _buildParticipantChip('Priya', 'ISL Sign'),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 flex: 3,
-                child: VoxeraMagneticButton(
-                  enabled: !hc,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.accentAmber,
-                      foregroundColor: Colors.black,
-                      minimumSize: const Size(0, 48),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                    icon: const Icon(Icons.meeting_room_rounded, size: 19),
-                    label: const Text('Enter Live Demo Room', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                    onPressed: () async {
-                      await ref.read(roomProvider.notifier).joinExistingRoom('demo-room-1');
-                      if (context.mounted) context.push('/conversation');
-                    },
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.accentAmber,
+                    foregroundColor: Colors.black,
+                    minimumSize: const Size(0, 44),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
+                  icon: const Icon(Icons.meeting_room_rounded, size: 18),
+                  label: const Text('Enter Live Demo Room', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                  onPressed: () async {
+                    await ref.read(roomProvider.notifier).joinExistingRoom('demo-room-1');
+                    if (context.mounted) context.push('/conversation');
+                  },
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 1,
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: BorderSide(color: Colors.white.withValues(alpha: 0.45)),
-                    minimumSize: const Size(0, 48),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  ),
-                  onPressed: () => context.push('/create-room'),
-                  child: const Icon(Icons.add_rounded),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.45)),
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
+                onPressed: () => context.push('/create-room'),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('New', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
               ),
             ],
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildParticipantChip(String name, String role) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-      ),
-      child: Text(
-        '$name • $role',
-        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -487,49 +770,49 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
       itemCount: tools.length,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 1.55,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        childAspectRatio: 2.25,
       ),
       itemBuilder: (context, index) {
         final t = tools[index];
         return VoxeraSurfaceCard(
           highContrast: hc,
-          padding: const EdgeInsets.all(14),
-          borderRadius: 18,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          borderRadius: 14,
           onTap: () => context.push(t.$5),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          child: Row(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: t.$4.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    child: Icon(t.$3, color: t.$4, size: 20),
-                  ),
-                  Icon(Icons.arrow_outward_rounded, size: 15, color: isDark ? Colors.white38 : Colors.black38),
-                ],
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: t.$4.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(t.$3, color: t.$4, size: 19),
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(t.$1, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                  Text(
-                    t.$2,
-                    style: TextStyle(fontSize: 11.5, color: isDark ? Colors.white60 : AppTheme.inkMuted),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      t.$1,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      t.$2,
+                      style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : AppTheme.inkMuted),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
-        ).animate().fadeIn(delay: (60 * index).ms, duration: 280.ms).slideY(begin: 0.08, end: 0);
+        );
       },
     );
   }
@@ -544,37 +827,36 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
     ];
 
     return SizedBox(
-      height: 100,
+      height: 40,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: tracks.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 10),
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
           final tr = tracks[index];
           return InkWell(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(999),
             onTap: () => context.push('/bharat-tracks'),
             child: Container(
-              width: 118,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
                 color: hc ? Colors.black : tr.$3,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(999),
                 border: Border.all(
                   color: hc ? AppTheme.highContrastYellow : Colors.black.withValues(alpha: 0.1),
                   width: hc ? 2 : 1,
                 ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(tr.$2, size: 20, color: hc ? AppTheme.highContrastYellow : AppTheme.inkDark),
+                  Icon(tr.$2, size: 16, color: hc ? AppTheme.highContrastYellow : AppTheme.inkDark),
+                  const SizedBox(width: 6),
                   Text(
                     tr.$1,
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
-                      fontSize: 12.5,
+                      fontSize: 12,
                       color: hc ? Colors.white : AppTheme.inkDark,
                     ),
                   ),
@@ -597,24 +879,26 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
 
     return VoxeraSurfaceCard(
       highContrast: hc,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
+      borderRadius: 16,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Row(
             children: [
-              Icon(Icons.volume_up_rounded, size: 18, color: AppTheme.errorCoral),
+              Icon(Icons.volume_up_rounded, size: 17, color: AppTheme.errorCoral),
               SizedBox(width: 8),
-              Text('Instant Spoken Phrases', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              Text('Instant Spoken Phrases', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
-            runSpacing: 8,
+            runSpacing: 6,
             children: phrases.map((p) {
               return ActionChip(
-                avatar: Icon(p.$2, size: 16, color: p.$3),
+                visualDensity: VisualDensity.compact,
+                avatar: Icon(p.$2, size: 15, color: p.$3),
                 label: Text(p.$1, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
                 backgroundColor: isDark ? const Color(0xFF152C27) : p.$3.withValues(alpha: 0.08),
                 side: BorderSide(color: p.$3.withValues(alpha: 0.35)),

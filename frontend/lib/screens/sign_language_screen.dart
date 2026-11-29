@@ -53,7 +53,7 @@ class _SignLanguageScreenState extends ConsumerState<SignLanguageScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Chip(label: Text(phrase.category), backgroundColor: AppTheme.primaryTeal.withOpacity(0.1)),
+                  Chip(label: Text(phrase.category), backgroundColor: AppTheme.primaryTeal.withValues(alpha: 0.1)),
                   IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
                 ],
               ),
@@ -193,7 +193,7 @@ class _SignLanguageScreenState extends ConsumerState<SignLanguageScreen> {
                               leading: Container(
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.primaryTeal.withOpacity(0.1),
+                                  color: AppTheme.primaryTeal.withValues(alpha: 0.1),
                                   shape: BoxShape.circle,
                                 ),
                                 child: const Icon(Icons.sign_language, color: AppTheme.primaryTeal),

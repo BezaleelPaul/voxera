@@ -66,6 +66,14 @@ class AdaptiveConversationEngine:
         self.storage.save_room(room.model_dump())
         return room
 
+    def leave_room(self, room_id: str, user_id: str) -> Optional[RoomState]:
+        room = self.rooms.get(room_id)
+        if not room or user_id not in room.participants:
+            return None
+        del room.participants[user_id]
+        self.storage.save_room(room.model_dump())
+        return room
+
     def process_and_route_message(
         self, incoming: IncomingMessage
     ) -> CanonicalMessage:

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,7 +7,6 @@ import '../core/theme/app_theme.dart';
 import '../models/canonical_message.dart';
 import '../providers/profile_provider.dart';
 import '../providers/room_provider.dart';
-import '../services/tts_service.dart';
 
 class LiveConversationScreen extends ConsumerStatefulWidget {
   const LiveConversationScreen({super.key});
@@ -238,7 +238,7 @@ class _LiveConversationScreenState extends ConsumerState<LiveConversationScreen>
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                 decoration: BoxDecoration(
-                  color: AppTheme.primaryTeal.withOpacity(0.1),
+                  color: AppTheme.primaryTeal.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: const Text('Adaptive Routing On', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppTheme.primaryTeal)),
@@ -250,12 +250,12 @@ class _LiveConversationScreenState extends ConsumerState<LiveConversationScreen>
             scrollDirection: Axis.horizontal,
             child: Row(
               children: participants.map<Widget>((p) {
-                final isSelf = p.user_id == myProfile.userId || p.displayName == myProfile.displayName;
+                final isSelf = p.userId == myProfile.userId || p.displayName == myProfile.displayName;
                 return Container(
                   margin: const EdgeInsets.only(right: 8),
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: isSelf ? AppTheme.primaryTeal.withOpacity(0.12) : Colors.grey.shade100,
+                    color: isSelf ? AppTheme.primaryTeal.withValues(alpha: 0.12) : Colors.grey.shade100,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
                       color: isSelf ? AppTheme.primaryTeal : Colors.grey.shade300,
@@ -297,7 +297,7 @@ class _LiveConversationScreenState extends ConsumerState<LiveConversationScreen>
   Widget _buildSimulationToolbar() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      color: AppTheme.primaryTeal.withOpacity(0.06),
+      color: AppTheme.primaryTeal.withValues(alpha: 0.06),
       child: Row(
         children: [
           Icon(_isAutoSimulating ? Icons.sync : Icons.smart_toy, size: 18, color: AppTheme.primaryTeal),
@@ -365,7 +365,7 @@ class _LiveConversationScreenState extends ConsumerState<LiveConversationScreen>
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: AppTheme.primaryTeal.withOpacity(0.1),
+                color: AppTheme.primaryTeal.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.forum_outlined, size: 48, color: AppTheme.primaryTeal),
@@ -425,7 +425,7 @@ class _LiveConversationScreenState extends ConsumerState<LiveConversationScreen>
           // Main Bubble Card
           Card(
             color: isMe
-                ? AppTheme.primaryTeal.withOpacity(0.12)
+                ? AppTheme.primaryTeal.withValues(alpha: 0.12)
                 : Theme.of(context).cardColor,
             shape: RoundedRectangleBorder(
               side: BorderSide(
@@ -482,7 +482,7 @@ class _LiveConversationScreenState extends ConsumerState<LiveConversationScreen>
                     Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: Colors.grey.withOpacity(0.1),
+                        color: Colors.grey.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Row(
@@ -511,9 +511,9 @@ class _LiveConversationScreenState extends ConsumerState<LiveConversationScreen>
                         return Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
-                            color: AppTheme.secondaryIndigo.withOpacity(0.12),
+                            color: AppTheme.secondaryIndigo.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppTheme.secondaryIndigo.withOpacity(0.3)),
+                            border: Border.all(color: AppTheme.secondaryIndigo.withValues(alpha: 0.3)),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -571,7 +571,20 @@ class _LiveConversationScreenState extends ConsumerState<LiveConversationScreen>
                         msg.timestamp.length >= 16 ? msg.timestamp.substring(11, 16) : '',
                         style: const TextStyle(fontSize: 10, color: Color(0xFF4A4A43)),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        icon: const Icon(Icons.copy_rounded, size: 16, color: Color(0xFF4A4A43)),
+                        tooltip: 'Copy Text',
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: translatedText));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              duration: Duration(seconds: 1),
+                              content: Text('Message copied to clipboard'),
+                            ),
+                          );
+                        },
+                      ),
                       IconButton(
                         icon: const Icon(Icons.volume_up, size: 18, color: AppTheme.primaryTeal),
                         tooltip: 'Play Audio',
@@ -655,7 +668,7 @@ class _LiveConversationScreenState extends ConsumerState<LiveConversationScreen>
         color: Theme.of(context).cardColor,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             offset: const Offset(0, -2),
             blurRadius: 8,
           ),

@@ -69,7 +69,8 @@ class _OfflinePhrasebookScreenState extends ConsumerState<OfflinePhrasebookScree
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    value: AppConstants.allIndianLanguages.containsKey(_selectedLang)
+                    isExpanded: true,
+                    initialValue: AppConstants.allIndianLanguages.containsKey(_selectedLang)
                         ? _selectedLang
                         : 'kn',
                     decoration: const InputDecoration(
@@ -80,7 +81,10 @@ class _OfflinePhrasebookScreenState extends ConsumerState<OfflinePhrasebookScree
                     items: AppConstants.indianLanguages.map((lang) {
                       return DropdownMenuItem(
                         value: lang.code,
-                        child: Text('${lang.nameEnglish} (${lang.nameNative})'),
+                        child: Text(
+                          '${lang.nameEnglish} (${lang.nameNative})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -114,7 +118,7 @@ class _OfflinePhrasebookScreenState extends ConsumerState<OfflinePhrasebookScree
                     : ListView.separated(
                         padding: const EdgeInsets.all(12),
                         itemCount: filtered.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
                           final item = filtered[index];
                           final nativeText = item['native_text']?.toString() ?? '';

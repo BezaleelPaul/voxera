@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
+
 import '../core/constants/app_constants.dart';
-import '../core/theme/app_theme.dart';
+import '../core/design/voxera_design.dart';
+import '../widgets/aurora_kit.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -11,123 +14,143 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> {
+class _SplashScreenState extends State<SplashScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 3200),
+  );
+
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 1800), () {
-      if (mounted) {
-        context.go('/onboarding');
-      }
+    _ctrl.forward();
+    Future.delayed(const Duration(milliseconds: 1700), () {
+      if (mounted) context.go('/dashboard');
     });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color(0xFF023832),
-              AppTheme.primaryTeal,
-              Color(0xFF0036A6),
-            ],
-          ),
-        ),
+      backgroundColor: VColors.void_,
+      body: AuroraBackground(
+        showGrid: true,
         child: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Stack(
-                alignment: Alignment.center,
-                children: [
-                  Container(
-                    width: 156,
-                    height: 156,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.16),
-                        width: 2,
-                      ),
-                    ),
-                  ).animate().scale(
-                        begin: const Offset(0.75, 0.75),
-                        end: const Offset(1.08, 1.08),
-                        duration: 900.ms,
-                        curve: Curves.easeOutCubic,
-                      ).fadeIn(duration: 500.ms),
-                  Container(
-                    padding: const EdgeInsets.all(26),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.28),
-                          blurRadius: 28,
-                          offset: const Offset(0, 12),
+              SizedBox(
+                width: 190,
+                height: 190,
+                child: AnimatedBuilder(
+                  animation: _ctrl,
+                  builder: (context, _) {
+                    final t = _ctrl.value;
+                    return Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        for (var i = 0; i < 3; i++)
+                          Transform.rotate(
+                            angle: t * math.pi * 2 * (i.isEven ? 1 : -1),
+                            child: Container(
+                              width: 120 + i * 26,
+                              height: 120 + i * 26,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: [
+                                    VColors.iris,
+                                    VColors.aqua,
+                                    VColors.saffron,
+                                  ][i].withValues(alpha: 0.22),
+                                  width: 1.2,
+                                ),
+                              ),
+                            ),
+                          ),
+                        Container(
+                          width: 108,
+                          height: 108,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: SweepGradient(
+                              transform: GradientRotation(t * math.pi * 2),
+                              colors: const [
+                                VColors.iris,
+                                VColors.cobalt,
+                                VColors.aqua,
+                                VColors.saffron,
+                                VColors.iris,
+                              ],
+                            ),
+                            boxShadow: VShadows.glow(
+                              VColors.iris,
+                              blur: 54,
+                              alpha: 0.5,
+                            ),
+                          ),
+                          child: Container(
+                            margin: const EdgeInsets.all(7),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: VColors.deep.withValues(alpha: 0.75),
+                            ),
+                            child: const Icon(
+                              Icons.graphic_eq_rounded,
+                              size: 44,
+                              color: Colors.white,
+                            ),
+                          ),
                         ),
                       ],
-                    ),
-                    child: const Icon(
-                      Icons.record_voice_over_rounded,
-                      size: 68,
-                      color: AppTheme.primaryTeal,
-                    ),
-                  ).animate().scale(
-                        begin: const Offset(0.8, 0.8),
-                        end: const Offset(1.0, 1.0),
-                        duration: 550.ms,
-                        curve: Curves.easeOutBack,
-                      ),
-                ],
+                    );
+                  },
+                ),
               ),
-              const SizedBox(height: 28),
-              const Text(
+              const SizedBox(height: 34),
+              const GradientText(
                 AppConstants.appName,
                 style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 42,
+                  fontSize: 40,
                   fontWeight: FontWeight.w800,
-                  letterSpacing: 3.5,
+                  letterSpacing: 8,
                 ),
-              ).animate().fadeIn(delay: 180.ms, duration: 450.ms).slideY(begin: 0.2, end: 0),
+              ),
               const SizedBox(height: 10),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 36),
+                padding: const EdgeInsets.symmetric(horizontal: 48),
                 child: Text(
                   AppConstants.tagline,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.84),
-                    fontSize: 15,
-                    height: 1.45,
-                    fontWeight: FontWeight.w500,
-                  ),
+                  style: VText.caption.copyWith(fontSize: 13, height: 1.5),
                 ),
-              ).animate().fadeIn(delay: 300.ms, duration: 450.ms),
-              const SizedBox(height: 28),
+              ),
+              const SizedBox(height: 30),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
                 ),
-                child: const Text(
-                  '22 Indic Languages • 86 Dialects • Voice + AAC + ISL',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.3,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.05),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: VColors.hairline),
+                ),
+                child: Text(
+                  '22 LANGUAGES  ·  86 DIALECTS  ·  VOICE + AAC + ISL',
+                  style: VText.micro.copyWith(
+                    fontSize: 9,
+                    color: VColors.textMuted,
                   ),
                 ),
-              ).animate().fadeIn(delay: 420.ms, duration: 450.ms),
+              ),
             ],
           ),
         ),

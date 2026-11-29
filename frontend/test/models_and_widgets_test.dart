@@ -6,6 +6,8 @@ import 'package:frontend/models/communication_profile.dart';
 import 'package:frontend/models/isl_phrase.dart';
 import 'package:frontend/services/api_service.dart';
 import 'package:frontend/services/offline_phrasebook_service.dart';
+import 'package:frontend/services/speech_service.dart';
+import 'package:frontend/services/tts_service.dart';
 
 void main() {
   test('AppConstants exposes all 22 Indian languages with dialects', () {
@@ -97,5 +99,14 @@ void main() {
     expect(found, isNotNull);
     expect(found!['native_text'], 'ನನಗೆ ನೀರು ಬೇಕು');
     expect(found['transliteration'], 'Nanage neeru beku');
+  });
+
+  test('TtsService and SpeechRecognitionService map all 22 Indian languages', () {
+    for (final lang in AppConstants.indianLanguages) {
+      expect(TtsService.resolveLocale(lang.code), '${lang.code}-IN');
+      expect(SpeechRecognitionService.resolveLocale(lang.code), '${lang.code}_IN');
+    }
+    expect(TtsService.resolveLocale('en'), 'en-IN');
+    expect(SpeechRecognitionService.resolveLocale('en'), 'en_IN');
   });
 }

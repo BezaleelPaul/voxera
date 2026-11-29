@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/theme/app_theme.dart';
@@ -329,46 +328,46 @@ class _AACBoardScreenState extends ConsumerState<AACBoardScreen> {
           // 4. Symbol Grid
           Expanded(
             child: GridView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
               itemCount: currentItems.length,
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 1.25,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+                childAspectRatio: 1.5,
               ),
               itemBuilder: (context, index) {
                 final item = currentItems[index];
                 return VoxeraSurfaceCard(
                   highContrast: hc,
-                  padding: const EdgeInsets.all(14),
-                  borderRadius: 18,
+                  padding: const EdgeInsets.all(10),
+                  borderRadius: 16,
                   onTap: () => _addSymbol(item),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(9),
                         decoration: BoxDecoration(
                           color: item.color.withValues(alpha: 0.14),
                           shape: BoxShape.circle,
                         ),
-                        child: Icon(item.icon, size: 30, color: item.color),
+                        child: Icon(item.icon, size: 25, color: item.color),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       Text(
                         item.labelEn,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 1),
                       Text(
                         item.labelKn,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 11,
                           color: isDark ? Colors.white60 : AppTheme.inkMuted,
                           fontWeight: FontWeight.w600,
                         ),
@@ -377,7 +376,7 @@ class _AACBoardScreenState extends ConsumerState<AACBoardScreen> {
                       ),
                     ],
                   ),
-                ).animate().fadeIn(delay: (40 * index).ms, duration: 220.ms).scale(begin: const Offset(0.95, 0.95), end: const Offset(1, 1));
+                );
               },
             ),
           ),

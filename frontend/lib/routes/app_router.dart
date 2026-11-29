@@ -1,10 +1,11 @@
 import 'package:go_router/go_router.dart';
+
 import '../screens/splash_screen.dart';
 import '../screens/onboarding_screen.dart';
 import '../screens/language_selection_screen.dart';
 import '../screens/profile_setup_screen.dart';
-import '../screens/home_dashboard_screen.dart';
 import '../screens/create_room_screen.dart';
+import '../screens/deck/deck_screen.dart';
 import '../screens/join_room_screen.dart';
 import '../screens/live_conversation_screen.dart';
 import '../screens/push_to_talk_screen.dart';
@@ -20,10 +21,7 @@ import '../screens/bharat_tracks_screen.dart';
 final appRouter = GoRouter(
   initialLocation: '/',
   routes: [
-    GoRoute(
-      path: '/',
-      builder: (context, state) => const SplashScreen(),
-    ),
+    GoRoute(path: '/', builder: (context, state) => const SplashScreen()),
     GoRoute(
       path: '/onboarding',
       builder: (context, state) => const OnboardingScreen(),
@@ -38,7 +36,7 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/dashboard',
-      builder: (context, state) => const HomeDashboardScreen(),
+      builder: (context, state) => const DeckScreen(),
     ),
     GoRoute(
       path: '/create-room',

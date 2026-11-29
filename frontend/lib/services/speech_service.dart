@@ -1,4 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
+import '../core/constants/app_constants.dart';
+import 'speech_recorder_stub.dart'
+    if (dart.library.io) 'speech_recorder_io.dart';
 
 typedef SpeechResultCallback = void Function(String words, bool isFinal);
 
@@ -6,6 +10,39 @@ class SpeechRecognitionService {
   final stt.SpeechToText _speech = stt.SpeechToText();
   bool _isAvailable = false;
   bool _isListening = false;
+  bool _usingLinuxMic = false;
+  String _activeLang = 'en';
+  SpeechResultCallback? _linuxCallback;
+
+  static const Map<String, String> languageLocales = {
+    'en': 'en_IN',
+    'kn': 'kn_IN',
+    'hi': 'hi_IN',
+    'ta': 'ta_IN',
+    'te': 'te_IN',
+    'ml': 'ml_IN',
+    'mr': 'mr_IN',
+    'bn': 'bn_IN',
+    'gu': 'gu_IN',
+    'pa': 'pa_IN',
+    'or': 'or_IN',
+    'as': 'as_IN',
+    'ur': 'ur_IN',
+    'kok': 'kok_IN',
+    'mai': 'mai_IN',
+    'ne': 'ne_IN',
+    'sa': 'sa_IN',
+    'doi': 'doi_IN',
+    'ks': 'ks_IN',
+    'sd': 'sd_IN',
+    'sat': 'sat_IN',
+    'brx': 'brx_IN',
+    'mni': 'mni_IN',
+  };
+
+  static String resolveLocale(String languageCode) {
+    return languageLocales[languageCode.toLowerCase()] ?? 'en_IN';
+  }
 
   bool get isListening => _isListening;
   bool get isAvailable => _isAvailable;
@@ -28,9 +65,20 @@ class SpeechRecognitionService {
   }
 
   Future<void> startListening({
-    required String languageCode, // 'kn' or 'en'
+    required String languageCode,
     required SpeechResultCallback onResult,
   }) async {
+    _activeLang = languageCode;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
+      final started = await startLinuxMicRecording();
+      if (started) {
+        _usingLinuxMic = true;
+        _isListening = true;
+        _linuxCallback = onResult;
+        return;
+      }
+    }
+
     if (!_isAvailable) {
       final ok = await initialize();
       if (!ok) {
@@ -40,7 +88,7 @@ class SpeechRecognitionService {
       }
     }
 
-    String localeId = languageCode == 'kn' ? 'kn_IN' : 'en_IN';
+    final localeId = resolveLocale(languageCode);
     _isListening = true;
 
     try {
@@ -59,6 +107,19 @@ class SpeechRecognitionService {
 
   Future<void> stopListening() async {
     _isListening = false;
+    if (_usingLinuxMic) {
+      _usingLinuxMic = false;
+      final cb = _linuxCallback;
+      _linuxCallback = null;
+      final text = await stopLinuxMicRecordingAndTranscribe(
+        apiBaseUrl: AppConstants.apiBaseUrl,
+        languageCode: _activeLang,
+      );
+      if (text != null && text.isNotEmpty && cb != null) {
+        cb(text, true);
+      }
+      return;
+    }
     try {
       await _speech.stop();
     } catch (_) {}

@@ -68,39 +68,46 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
-            ...AppConstants.inputModalities.entries.map((e) {
-              final selected = profile.inputMethod == e.key;
-              return RadioListTile<String>(
-                value: e.key,
-                groupValue: profile.inputMethod,
-                title: Text(e.value, style: const TextStyle(fontWeight: FontWeight.w600)),
-                activeColor: AppTheme.primaryTeal,
-                onChanged: (val) {
-                  if (val != null) {
-                    ref.read(profileProvider.notifier).setInputMethod(val);
-                  }
-                },
-              );
-            }),
+            RadioGroup<String>(
+              groupValue: profile.inputMethod,
+              onChanged: (val) {
+                if (val != null) {
+                  ref.read(profileProvider.notifier).setInputMethod(val);
+                }
+              },
+              child: Column(
+                children: AppConstants.inputModalities.entries.map((e) {
+                  return RadioListTile<String>(
+                    value: e.key,
+                    title: Text(e.value, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    activeColor: AppTheme.primaryTeal,
+                  );
+                }).toList(),
+              ),
+            ),
             const Divider(height: 32),
             const Text(
               'Preferred Output Method (How you receive)',
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
-            ...AppConstants.outputModalities.entries.map((e) {
-              return RadioListTile<String>(
-                value: e.key,
-                groupValue: profile.outputMethod,
-                title: Text(e.value, style: const TextStyle(fontWeight: FontWeight.w600)),
-                activeColor: AppTheme.primaryTeal,
-                onChanged: (val) {
-                  if (val != null) {
-                    ref.read(profileProvider.notifier).setOutputMethod(val);
-                  }
-                },
-              );
-            }),
+            RadioGroup<String>(
+              groupValue: profile.outputMethod,
+              onChanged: (val) {
+                if (val != null) {
+                  ref.read(profileProvider.notifier).setOutputMethod(val);
+                }
+              },
+              child: Column(
+                children: AppConstants.outputModalities.entries.map((e) {
+                  return RadioListTile<String>(
+                    value: e.key,
+                    title: Text(e.value, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    activeColor: AppTheme.primaryTeal,
+                  );
+                }).toList(),
+              ),
+            ),
             const SizedBox(height: 32),
             SizedBox(
               height: 54,

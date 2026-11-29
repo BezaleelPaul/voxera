@@ -22,6 +22,30 @@ VOXERA is engineered to eliminate India's four-dimensional communication barrier
 +-----------------------+                                +-----------------------------------+
 ```
 
+## Frontend Experience — one screen, all output
+The app opens into a single **live console** (`lib/screens/deck/deck_screen.dart`).
+There are no tabs and no dashboard. The screen is one continuous output stream
+with a composer pinned to the bottom:
+
+- **Output stream** — every utterance lands as a card: detected language → target
+  language, original text, translated text, Romanized pronunciation, confidence,
+  translation tier, replay button. The newest card appears first, large and highlighted;
+  older ones compact into a readable history.
+- **Live state** — the status line shows *Listening*, *Translating*, or *Ready*,
+  plus a running count of outputs and languages produced.
+- **Composer** — one glazed bar with a tap-to-start mic, a free-text field for any
+  script or Romanized Indic, and send. Auto-speak can be muted from the header.
+- **Sheets, not screens** — rooms, AAC, ISL, dialect lab, phrasebook, Bharat
+  tracks, switch access, sensory settings and profile all open as overlays on top
+  of the conversation, so context is never lost.
+
+Design language (`lib/core/design/voxera_design.dart`, `lib/widgets/aurora_kit.dart`):
+monsoon-night glass, saffron→rose→iris→aqua gradients, and a breathing voice
+core. Content is capped at a 720 px column on desktop.
+
+The previous feature screens remain available from the Tools sheet, so no
+backend contract changed.
+
 ## Multi-Tier Translation & Adaptation Pipeline
 1. **Tier 1 (Learned & Static Dialect Normalizer):** Normalizes regional dialects and community-contributed phrases stored in SQLite (`learned_dialects`) and `DIALECT_NORMALIZATION_MAP`.
 2. **Tier 2 (22-Language Pan-Indian Lexicon + Romanized Bridge):** Resolves native scripts and Romanized Indic inputs (`paani chahiye`, `neeru beku`, `thanni venum`) to canonical intents, adapting output to the recipient's `preferred_language` and `preferred_dialect` with Romanized pronunciation guides.

@@ -50,6 +50,14 @@ def join_room(room_id: str, payload: JoinRoomRequest):
     return room
 
 
+@router.post("/{room_id}/leave/{user_id}", response_model=RoomState)
+def leave_room(room_id: str, user_id: str):
+    room = engine_instance.leave_room(room_id, user_id)
+    if not room:
+        raise HTTPException(status_code=404, detail="Room or participant not found")
+    return room
+
+
 @router.get("/{room_id}/messages", response_model=List[CanonicalMessage])
 def get_room_messages(room_id: str):
     if room_id not in engine_instance.message_history:

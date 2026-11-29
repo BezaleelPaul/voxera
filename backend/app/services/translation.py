@@ -19,6 +19,32 @@ from .indic_lexicon import (
     ROMAN_TRANSLITERATIONS,
 )
 
+_LANG_NAMES: Dict[str, str] = {
+    "en": "English",
+    "kn": "Kannada",
+    "hi": "Hindi",
+    "ta": "Tamil",
+    "te": "Telugu",
+    "ml": "Malayalam",
+    "mr": "Marathi",
+    "bn": "Bengali",
+    "gu": "Gujarati",
+    "pa": "Punjabi",
+    "or": "Odia",
+    "as": "Assamese",
+    "ur": "Urdu",
+    "kok": "Konkani",
+    "mai": "Maithili",
+    "ne": "Nepali",
+    "sa": "Sanskrit",
+    "doi": "Dogri",
+    "ks": "Kashmiri",
+    "sd": "Sindhi",
+    "sat": "Santali",
+    "brx": "Bodo",
+    "mni": "Manipuri",
+}
+
 # Clause/keyword intent triggers for compositional fallback
 _INTENT_TRIGGERS: List[Tuple[str, List[str]]] = [
     ("hello", ["hello", "hi ", "namaste", "namaskara", "vanakkam", "ನಮಸ್ಕಾರ", "नमस्ते", "வணக்கம்", "నమస్కారం"]),
@@ -80,6 +106,43 @@ class TranslationService:
     def _norm_text(text: str) -> str:
         cleaned = re.sub(r"[?!.,।]+", "", text.strip().lower())
         return " ".join(cleaned.split())
+
+    @classmethod
+    def detect_language(cls, text: str) -> str:
+        """Auto-detect Indian script or Romanized Indic / English language."""
+        for ch in text:
+            cp = ord(ch)
+            if 0x0C80 <= cp <= 0x0CFF:
+                return "kn"
+            if 0x0900 <= cp <= 0x097F:
+                return "hi"
+            if 0x0B80 <= cp <= 0x0BFF:
+                return "ta"
+            if 0x0C00 <= cp <= 0x0C7F:
+                return "te"
+            if 0x0D00 <= cp <= 0x0D7F:
+                return "ml"
+            if 0x0980 <= cp <= 0x09FF:
+                return "bn"
+            if 0x0A80 <= cp <= 0x0AFF:
+                return "gu"
+            if 0x0A00 <= cp <= 0x0A7F:
+                return "pa"
+            if 0x0B00 <= cp <= 0x0B7F:
+                return "or"
+            if 0x0600 <= cp <= 0x06FF:
+                return "ur"
+
+        norm = cls._norm_text(text)
+        if any(k in norm for k in ("beku", "illa", "haudu", "namaskara", "neeru", "oota", "hegiddira", "maadakattiri")):
+            return "kn"
+        if any(k in norm for k in ("chahiye", "madad", "paani", "khana", "namaste", "dhanyavaad", "shukriya", "kya", "kaise")):
+            return "hi"
+        if any(k in norm for k in ("vanakkam", "nandri", "thanni", "venum", "eppadi")):
+            return "ta"
+        if any(k in norm for k in ("namaskaram", "neellu", "kaavali", "ela unnaru")):
+            return "te"
+        return "en"
 
     @classmethod
     def resolve_canonical_key(cls, text: str, source_lang: str = "en") -> Optional[str]:
@@ -189,24 +252,63 @@ class TranslationService:
         parts = [target_table.get(k, PAN_INDIAN_PHRASES["en"].get(k, k)) for k in matched_keys]
         return " ".join(parts), matched_keys
 
-    @staticmethod
-    def _try_llm_translate(
-        text: str, source_lang: str, target_lang: str
-    ) -> Optional[str]:
-        if os.environ.get("VOXERA_ENABLE_LLM", "0") != "1":
-            return None
+    @classmethod
+    def get_llm_status(cls) -> Dict:
+        enabled = os.environ.get("VOXERA_ENABLE_LLM", "0") == "1"
         llm_url = os.environ.get(
-            "VOXERA_LLM_URL", "http://127.0.0.1:20128/v1/chat/completions"
+            "VOXERA_LLM_URL", "http://127.0.0.1:11434/v1/chat/completions"
         )
-        model = os.environ.get("VOXERA_LLM_MODEL", "auto/best-fast")
+        model = os.environ.get("VOXERA_LLM_MODEL", "voxera-indic:custom")
+        fallback_model = os.environ.get("VOXERA_LLM_FALLBACK_MODEL", "thinkingpods:custom")
+        timeout = float(os.environ.get("VOXERA_LLM_TIMEOUT", "12.0"))
+        reachable = False
+        available_models: List[str] = []
+        if enabled:
+            try:
+                base_url = llm_url.split("/v1/")[0]
+                req = urllib.request.Request(f"{base_url}/api/tags", method="GET")
+                with urllib.request.urlopen(req, timeout=1.5) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    available_models = [m.get("name", "") for m in data.get("models", [])]
+                    reachable = True
+            except Exception:
+                reachable = False
+        return {
+            "enabled": enabled,
+            "reachable": reachable,
+            "llm_url": llm_url,
+            "primary_model": model,
+            "fallback_model": fallback_model,
+            "timeout_seconds": timeout,
+            "available_models": available_models,
+        }
+
+    @staticmethod
+    def _call_llm_endpoint(
+        llm_url: str,
+        model: str,
+        text: str,
+        source_lang: str,
+        target_lang: str,
+        target_dialect: Optional[str] = None,
+        timeout: float = 12.0,
+    ) -> Optional[str]:
+        src_name = _LANG_NAMES.get(source_lang, source_lang)
+        tgt_name = _LANG_NAMES.get(target_lang, target_lang)
+        dialect_clause = (
+            f" in the '{target_dialect}' regional dialect"
+            if target_dialect and target_dialect.lower() != "standard"
+            else ""
+        )
         payload = {
             "model": model,
             "messages": [
                 {
                     "role": "system",
                     "content": (
-                        f"Translate the user's message from '{source_lang}' to '{target_lang}' "
-                        "concisely and naturally. Return ONLY the translated text."
+                        f"Translate the user's message from {src_name} to {tgt_name}{dialect_clause} "
+                        "concisely and naturally in the target language's standard script. "
+                        "Return ONLY the translated text."
                     ),
                 },
                 {"role": "user", "content": text},
@@ -214,19 +316,58 @@ class TranslationService:
             "temperature": 0.1,
             "max_tokens": 120,
         }
-        try:
-            req = urllib.request.Request(
-                llm_url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=2.0) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                content = data["choices"][0]["message"]["content"].strip()
-                return content or None
-        except Exception:
+        headers = {"Content-Type": "application/json"}
+        api_key = os.environ.get("VOXERA_LLM_API_KEY", "").strip()
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        req = urllib.request.Request(
+            llm_url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            content = data["choices"][0]["message"]["content"].strip()
+            return content.strip('"\'') or None
+
+    @classmethod
+    def _try_llm_translate(
+        cls,
+        text: str,
+        source_lang: str,
+        target_lang: str,
+        target_dialect: Optional[str] = None,
+    ) -> Optional[str]:
+        if os.environ.get("VOXERA_ENABLE_LLM", "0") != "1":
             return None
+        llm_url = os.environ.get(
+            "VOXERA_LLM_URL", "http://127.0.0.1:11434/v1/chat/completions"
+        )
+        primary_model = os.environ.get("VOXERA_LLM_MODEL", "voxera-indic:custom")
+        fallback_model = os.environ.get("VOXERA_LLM_FALLBACK_MODEL", "thinkingpods:custom")
+        timeout = float(os.environ.get("VOXERA_LLM_TIMEOUT", "12.0"))
+
+        models_to_try = [primary_model]
+        if fallback_model and fallback_model != primary_model:
+            models_to_try.append(fallback_model)
+
+        for model in models_to_try:
+            try:
+                result = cls._call_llm_endpoint(
+                    llm_url=llm_url,
+                    model=model,
+                    text=text,
+                    source_lang=source_lang,
+                    target_lang=target_lang,
+                    target_dialect=target_dialect,
+                    timeout=timeout,
+                )
+                if result:
+                    return result
+            except Exception:
+                continue
+        return None
 
     @classmethod
     def translate(
@@ -237,6 +378,20 @@ class TranslationService:
         target_dialect: Optional[str] = None,
     ) -> TranslationResponse:
         cleaned = text.strip()
+        if not source_lang or source_lang.lower() == "auto":
+            source_lang = cls.detect_language(cleaned) if cleaned else "en"
+        if not cleaned:
+            return TranslationResponse(
+                original_text="",
+                translated_text="",
+                transliteration="",
+                source_language=source_lang,
+                target_language=target_lang,
+                confidence=1.0,
+                translation_tier="empty_input",
+                mapped_aac_symbols=[],
+                sign_language_match=None,
+            )
         lower = cleaned.lower()
 
         if source_lang == target_lang and not target_dialect:
@@ -305,7 +460,9 @@ class TranslationService:
 
         # Tier 4: Optional local LLM fallback (when VOXERA_ENABLE_LLM=1)
         if not translated_text:
-            llm_out = cls._try_llm_translate(cleaned, source_lang, target_lang)
+            llm_out = cls._try_llm_translate(
+                cleaned, source_lang, target_lang, target_dialect=target_dialect
+            )
             if llm_out:
                 translated_text = llm_out
                 confidence = 0.86

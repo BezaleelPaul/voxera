@@ -74,6 +74,17 @@ class VoxeraStorage:
                     payload_json TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS translation_feedback (
+                    id TEXT PRIMARY KEY,
+                    original_text TEXT NOT NULL,
+                    detected_language TEXT NOT NULL,
+                    manual_source_language TEXT,
+                    target_language TEXT NOT NULL,
+                    translated_text TEXT NOT NULL,
+                    intended INTEGER NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             self._conn.commit()
@@ -250,3 +261,38 @@ class VoxeraStorage:
                 "SELECT payload_json FROM training_jobs ORDER BY created_at DESC"
             ).fetchall()
             return [json.loads(r["payload_json"]) for r in rows]
+
+    def save_translation_feedback(self, item: dict) -> None:
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT OR REPLACE INTO translation_feedback (
+                    id, original_text, detected_language, manual_source_language,
+                    target_language, translated_text, intended, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    item["id"],
+                    item["original_text"],
+                    item["detected_language"],
+                    item.get("manual_source_language"),
+                    item["target_language"],
+                    item["translated_text"],
+                    1 if item["intended"] else 0,
+                    item["created_at"],
+                ),
+            )
+            self._conn.commit()
+
+    def list_translation_feedback(self, limit: int = 100) -> List[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM translation_feedback ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            result = []
+            for r in rows:
+                d = dict(r)
+                d["intended"] = bool(d["intended"])
+                result.append(d)
+            return result

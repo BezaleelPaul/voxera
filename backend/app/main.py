@@ -3,9 +3,12 @@ VOXERA - An Adaptive, Multimodal Communication Platform
 FastAPI Backend Application
 """
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+import os
+import time
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from .routers import rooms, translation, sign_language, websockets, dialects, voice_flow
+from fastapi.staticfiles import StaticFiles
+from .routers import rooms, translation, sign_language, websockets, dialects, voice_flow, tts
 from .models.schemas import CommunicationProfile, IncomingMessage, Modality, OutputModality
 from .services.engine import engine_instance
 
@@ -182,6 +185,24 @@ app.include_router(sign_language.router)
 app.include_router(websockets.router)
 app.include_router(dialects.router)
 app.include_router(voice_flow.router)
+app.include_router(tts.router)
+
+
+@app.middleware("http")
+async def add_process_time_header(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - start) * 1000.0
+    response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.1f}"
+    return response
+
+
+_WEB_BUILD_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+    "frontend", "build", "web",
+)
+if os.path.isdir(_WEB_BUILD_DIR):
+    app.mount("/app", StaticFiles(directory=_WEB_BUILD_DIR, html=True), name="voxera_web")
 
 @app.get("/")
 def read_root():
@@ -189,13 +210,15 @@ def read_root():
         "app": "VOXERA",
         "tagline": "Every voice. Every language. Every way of communicating.",
         "status": "online",
-        "version": "1.0.0"
+        "version": "2.0.0"
     }
 
 @app.get("/health")
 def health_check():
+    from .services.translation import TranslationService
     return {
         "status": "healthy",
         "engine": "active",
-        "active_rooms": len(engine_instance.rooms)
+        "active_rooms": len(engine_instance.rooms),
+        "llm_bridge": TranslationService.get_llm_status(),
     }

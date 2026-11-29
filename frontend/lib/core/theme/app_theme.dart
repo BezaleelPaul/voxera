@@ -91,7 +91,7 @@ class AppTheme {
           foregroundColor: Colors.white,
           minimumSize: const Size(88, 54),
           elevation: 2,
-          shadowColor: primaryTeal.withOpacity(0.3),
+          shadowColor: primaryTeal.withValues(alpha: 0.3),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
         ),
