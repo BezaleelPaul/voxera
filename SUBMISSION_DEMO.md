@@ -3,9 +3,10 @@
 ## Before recording
 1. Start the app from a clean checkout with `docker compose up --build`.
 2. Open `http://localhost:8080` in Chrome or Edge.
-3. Allow microphone access. Confirm the browser exposes Kannada speech recognition.
-4. Choose English as the recipient/output language in the profile.
-5. Keep the demo to the working voice path. Do not demonstrate simulated government filing or clinical triage as real actions.
+3. Wait for the VOXERA startup screen to confirm that the API is ready; it then routes into the demo experience.
+4. Allow microphone access. Confirm the browser exposes Kannada speech recognition.
+5. Choose English as the recipient/output language in the profile if the flow asks for it.
+6. Keep the demo to the working voice path. Do not demonstrate simulated government filing or clinical triage as real actions.
 
 ## Timed script
 
@@ -29,6 +30,8 @@
 
 ## Final checks
 - [ ] Fresh Docker startup completes.
+- [ ] Startup screen waits for `/health` and proceeds when the backend is ready.
+- [ ] If the backend is unavailable, the startup screen displays a retry action.
 - [ ] Main Flutter screen appears at port 8080.
 - [ ] Browser microphone permission is granted.
 - [ ] Kannada locale is available in the browser speech engine.
