@@ -124,7 +124,7 @@ void main() {
     );
 
     await tester.pumpAndSettle();
-    expect(find.text('India Runs on Voice • 5 Tracks'), findsOneWidget);
+    expect(find.text('VOXERA · Voice-first India'), findsOneWidget);
     expect(find.text('Civic Services'), findsOneWidget);
     expect(find.text('Run Wispr Voice Flow & Extract Action'), findsOneWidget);
   });
