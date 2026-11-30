@@ -13,6 +13,11 @@ venv/
 # Environment & secrets
 .env
 .env.*
+!.env.example
+
+# Runtime data and generated exports
+*.db
+backend/exports/
 *.key
 *.pem
 
