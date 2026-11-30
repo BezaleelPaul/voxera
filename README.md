@@ -16,7 +16,7 @@ cd voxera
 docker compose up --build
 ```
 
-Open **http://localhost:8080**. The Flutter web application is served by the FastAPI process on the same port. The first Docker build downloads the Flutter SDK image and application dependencies, so it can take several minutes.
+Open **http://localhost:8080**. The Docker build opens directly into the Bharat voice-first prototype screen; the Flutter web application is served by FastAPI on the same port. The first Docker build downloads the Flutter SDK image and application dependencies, so it can take several minutes.
 
 Stop it with:
 
