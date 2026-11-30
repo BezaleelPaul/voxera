@@ -162,8 +162,9 @@ async def lifespan(app: FastAPI):
     print(f"VOXERA Engine ready. Loaded {len(engine_instance.rooms)} active multimodal rooms.")
     # Preload the local ASR model on a background thread so the first mic tap
     # transcribes in ~1s instead of ~15s while the checkpoint downloads/loads.
-    import threading
-    threading.Thread(target=tts.warmup_whisper, daemon=True).start()
+    if os.environ.get("VOXERA_PRELOAD_WHISPER", "0") == "1":
+        import threading
+        threading.Thread(target=tts.warmup_whisper, daemon=True).start()
     yield
 
 
@@ -174,13 +175,22 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Enable CORS for Flutter Android, Desktop, and Web
+# Same-origin web deployments do not need CORS. Native/local clients can
+# explicitly add trusted origins through VOXERA_CORS_ORIGINS.
+_cors_origins = [
+    origin.strip()
+    for origin in os.environ.get(
+        "VOXERA_CORS_ORIGINS",
+        "http://localhost:8080,http://127.0.0.1:8080",
+    ).split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 # Include Routers
