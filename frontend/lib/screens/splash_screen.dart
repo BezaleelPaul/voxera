@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,16 @@ import '../core/constants/app_constants.dart';
 import '../core/design/voxera_design.dart';
 import '../widgets/aurora_kit.dart';
 
+enum _SplashStage {
+  contacting,
+  waking,
+  voice,
+  translation,
+  almostReady,
+  ready,
+  failed,
+}
+
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -15,51 +26,143 @@ class SplashScreen extends StatefulWidget {
   @visibleForTesting
   static Future<bool> Function()? healthCheckOverride;
 
+  /// Test hook: shortens the cold-start wait in widget tests.
+  @visibleForTesting
+  static Duration readinessTimeout = const Duration(seconds: 120);
+
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
 class _SplashScreenState extends State<SplashScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
+  static const Duration _pollInterval = Duration(seconds: 3);
+
   bool _checkingService = true;
   bool _serviceUnavailable = false;
-  String _statusMessage = 'Preparing your communication space…';
+  _SplashStage _stage = _SplashStage.contacting;
+  String _statusMessage = 'Contacting VOXERA…';
+  double _progress = 0.04;
+  int _elapsedSeconds = 0;
+  int _attempt = 0;
+  Timer? _progressTicker;
 
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 3200),
   );
+  late final AnimationController _waveCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat();
 
   @override
   void initState() {
     super.initState();
     _ctrl.forward();
+    _startWaiting();
+  }
+
+  void _startWaiting() {
+    _progressTicker?.cancel();
+    _elapsedSeconds = 0;
+    _attempt = 0;
+    _stage = _SplashStage.contacting;
+    _statusMessage = 'Contacting VOXERA…';
+    _progress = 0.04;
+    _progressTicker = Timer.periodic(const Duration(seconds: 1), _tick);
     _waitForService();
+  }
+
+  void _tick(Timer _) {
+    if (!mounted || !_checkingService) return;
+    setState(() {
+      _elapsedSeconds++;
+      _stage = _stageForElapsed(_elapsedSeconds);
+      _statusMessage = _messageFor(_stage);
+      // Keep some room so the bar never claims to be finished early.
+      _progress = math.min(
+        0.92,
+        0.04 + (_elapsedSeconds / 60.0) * 0.88,
+      );
+    });
+  }
+
+  _SplashStage _stageForElapsed(int seconds) {
+    if (seconds < 3) return _SplashStage.contacting;
+    if (seconds < 12) return _SplashStage.waking;
+    if (seconds < 35) return _SplashStage.voice;
+    if (seconds < 60) return _SplashStage.translation;
+    return _SplashStage.almostReady;
+  }
+
+  String _messageFor(_SplashStage stage) {
+    switch (stage) {
+      case _SplashStage.contacting:
+        return 'Contacting VOXERA…';
+      case _SplashStage.waking:
+        return 'Waking the server. Free hosting can take up to a minute…';
+      case _SplashStage.voice:
+        return 'Loading Kannada and English voice services…';
+      case _SplashStage.translation:
+        return 'Warming up translation and speech playback…';
+      case _SplashStage.almostReady:
+        return 'Almost ready. Keeping your place in line…';
+      case _SplashStage.ready:
+        return 'Voice services ready. Opening your workspace…';
+      case _SplashStage.failed:
+        return 'We could not reach VOXERA just now. Please try again.';
+    }
+  }
+
+  String get _stageLabel {
+    switch (_stage) {
+      case _SplashStage.contacting:
+        return 'CONNECTING';
+      case _SplashStage.waking:
+        return 'WAKING SERVER';
+      case _SplashStage.voice:
+        return 'LOADING VOICE MODEL';
+      case _SplashStage.translation:
+        return 'WARMING ENGINE';
+      case _SplashStage.almostReady:
+        return 'ALMOST READY';
+      case _SplashStage.ready:
+        return 'READY';
+      case _SplashStage.failed:
+        return 'CONNECTION LOST';
+    }
   }
 
   Future<void> _waitForService() async {
     final apiBase = AppConstants.resolveApiBaseUrl();
-    final deadline = DateTime.now().add(const Duration(seconds: 75));
-    var attempt = 0;
-    while (mounted && DateTime.now().isBefore(deadline)) {
-      attempt++;
+    final maxAttempts =
+        (SplashScreen.readinessTimeout.inSeconds / _pollInterval.inSeconds)
+            .ceil()
+            .clamp(1, 100);
+
+    while (mounted && _attempt < maxAttempts) {
+      _attempt++;
       try {
         final override = SplashScreen.healthCheckOverride;
         final healthy = override != null
             ? await override()
             : (await http
                     .get(Uri.parse('$apiBase/health'))
-                    .timeout(const Duration(seconds: 8)))
+                    .timeout(const Duration(seconds: 10)))
                 .statusCode ==
                 200;
         if (healthy) {
           if (!mounted) return;
+          _progressTicker?.cancel();
           setState(() {
             _checkingService = false;
             _serviceUnavailable = false;
-            _statusMessage = 'Your communication space is ready.';
+            _stage = _SplashStage.ready;
+            _statusMessage = _messageFor(_SplashStage.ready);
+            _progress = 1;
           });
-          await Future.delayed(const Duration(milliseconds: 450));
+          await Future.delayed(const Duration(milliseconds: 650));
           if (mounted) {
             context.go(const bool.fromEnvironment('VOXERA_DEMO_MODE')
                 ? '/bharat-tracks'
@@ -71,26 +174,34 @@ class _SplashScreenState extends State<SplashScreen>
         // A sleeping free-tier service may need time to wake up.
       }
       if (!mounted) return;
-      setState(() {
-        _checkingService = true;
-        _serviceUnavailable = false;
-        _statusMessage = attempt < 3
-            ? 'Waking up VOXERA. This can take a little while…'
-            : 'Still connecting. Thanks for waiting…';
-      });
-      await Future.delayed(const Duration(seconds: 3));
+      await Future.delayed(_pollInterval);
     }
+
     if (!mounted) return;
+    _progressTicker?.cancel();
     setState(() {
       _checkingService = false;
       _serviceUnavailable = true;
-      _statusMessage = 'We could not reach VOXERA just now. Please try again.';
+      _stage = _SplashStage.failed;
+      _statusMessage = _messageFor(_SplashStage.failed);
+      _progress = 0;
     });
+  }
+
+  void _retry() {
+    if (!mounted) return;
+    setState(() {
+      _checkingService = true;
+      _serviceUnavailable = false;
+    });
+    _startWaiting();
   }
 
   @override
   void dispose() {
+    _progressTicker?.cancel();
     _ctrl.dispose();
+    _waveCtrl.dispose();
     super.dispose();
   }
 
@@ -192,43 +303,65 @@ class _SplashScreenState extends State<SplashScreen>
               ),
               const SizedBox(height: 24),
               SizedBox(
-                height: 42,
-                child: _checkingService
-                    ? const Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: VColors.aqua,
+                height: 92,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: _checkingService
+                      ? Column(
+                          key: const ValueKey('cold-start-progress'),
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            _VoiceWave(animation: _waveCtrl),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: 236,
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: LinearProgressIndicator(
+                                  value: _progress,
+                                  minHeight: 5,
+                                  backgroundColor:
+                                      Colors.white.withValues(alpha: 0.08),
+                                  color: VColors.aqua,
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
-                      )
-                    : _serviceUnavailable
-                        ? TextButton.icon(
-                            onPressed: () {
-                              setState(() {
-                                _checkingService = true;
-                                _serviceUnavailable = false;
-                              });
-                              _waitForService();
-                            },
-                            icon: const Icon(Icons.refresh_rounded),
-                            label: const Text('Try again'),
-                          )
-                        : const Icon(Icons.check_circle_outline,
-                            color: VColors.aqua, size: 24),
+                            const SizedBox(height: 7),
+                            Text(
+                              _stageLabel,
+                              style: VText.micro.copyWith(
+                                fontSize: 9,
+                                letterSpacing: 1.4,
+                                color: VColors.aqua,
+                              ),
+                            ),
+                          ],
+                        )
+                      : _serviceUnavailable
+                          ? TextButton.icon(
+                              key: const ValueKey('retry-service'),
+                              onPressed: _retry,
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: const Text('Try again'),
+                            )
+                          : const Icon(
+                              Icons.check_circle_outline,
+                              key: ValueKey('service-ready'),
+                              color: VColors.aqua,
+                              size: 24,
+                            ),
+                ),
               ),
               const SizedBox(height: 8),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 28),
-                child: Text(
-                  _statusMessage,
-                  textAlign: TextAlign.center,
-                  style: VText.caption.copyWith(fontSize: 12),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _statusMessage,
+                    textAlign: TextAlign.center,
+                    style: VText.caption.copyWith(fontSize: 12),
+                  ),
                 ),
               ),
               const SizedBox(height: 22),
@@ -252,6 +385,51 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _VoiceWave extends StatelessWidget {
+  const _VoiceWave({required this.animation});
+
+  final Animation<double> animation;
+
+  static const List<Color> _colors = [
+    VColors.iris,
+    VColors.aqua,
+    VColors.saffron,
+    VColors.cobalt,
+    VColors.iris,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Loading voice services',
+      child: SizedBox(
+        height: 32,
+        child: AnimatedBuilder(
+          animation: animation,
+          builder: (context, _) {
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: List.generate(5, (i) {
+                final phase = (animation.value + i * 0.17) % 1;
+                final wave = 0.5 - (phase - 0.5).abs();
+                return Container(
+                  width: 4,
+                  height: 8 + wave * 48,
+                  margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                  decoration: BoxDecoration(
+                    color: _colors[i],
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                );
+              }),
+            );
+          },
         ),
       ),
     );

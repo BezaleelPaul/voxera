@@ -16,7 +16,7 @@ cd voxera
 docker compose up --build
 ```
 
-Open **http://localhost:8080**. VOXERA first shows its branded startup screen, checks that the API is ready, and then opens the Bharat voice-first demo. The Flutter web application and FastAPI backend are served from the same origin. The first Docker build downloads the Flutter SDK image and application dependencies, so it can take several minutes.
+Open **http://localhost:8080**. VOXERA first shows its branded startup screen, checks that the API is ready, and then opens the Bharat voice-first demo. While a cloud instance wakes up, the startup screen shows staged progress — contacting the server, waking it, loading Kannada/English voice services, and warming the translation engine — then opens the app automatically when `/health` is ready. The Flutter web application and FastAPI backend are served from the same origin. The first Docker build downloads the Flutter SDK image and application dependencies, so it can take several minutes.
 
 Stop it with:
 

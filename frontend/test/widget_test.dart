@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/providers/profile_provider.dart';
+import 'package:frontend/routes/app_router.dart';
 import 'package:frontend/screens/aac_board_screen.dart';
 import 'package:frontend/screens/bharat_tracks_screen.dart';
 import 'package:frontend/screens/home_dashboard_screen.dart';
@@ -13,6 +14,12 @@ import 'package:frontend/screens/sign_language_screen.dart';
 import 'package:frontend/screens/splash_screen.dart';
 
 void main() {
+  // appRouter is a process-wide singleton; return it to the splash route
+  // before each test so app-level tests do not inherit the previous route.
+  setUp(() {
+    appRouter.go('/');
+  });
+
   testWidgets('VOXERA App initial render test', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -39,6 +46,94 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'SplashScreen shows staged cold-start messages while the server wakes',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      var checks = 0;
+      SplashScreen.healthCheckOverride = () async {
+        checks++;
+        // Simulate a Render free instance that needs several attempts.
+        return checks >= 8;
+      };
+      SplashScreen.readinessTimeout = const Duration(seconds: 120);
+      addTearDown(() {
+        SplashScreen.healthCheckOverride = null;
+        SplashScreen.readinessTimeout = const Duration(seconds: 120);
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: const VoxeraApp(),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Contacting VOXERA…'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.textContaining('Waking the server'), findsOneWidget);
+      expect(find.text('WAKING SERVER'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 10));
+      expect(
+        find.textContaining('Loading Kannada and English'),
+        findsOneWidget,
+      );
+      expect(find.text('LOADING VOICE MODEL'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      // Attempts at 0/3/6/.../21s: the success lands on the eighth check.
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(
+        find.text('Everything you say lands here', skipOffstage: false),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'SplashScreen offers retry when the server never becomes ready',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      SplashScreen.healthCheckOverride = () async => false;
+      SplashScreen.readinessTimeout = const Duration(seconds: 6);
+      addTearDown(() {
+        SplashScreen.healthCheckOverride = null;
+        SplashScreen.readinessTimeout = const Duration(seconds: 120);
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: const VoxeraApp(),
+        ),
+      );
+      await tester.pump();
+
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Try again'), findsOneWidget);
+      expect(find.textContaining('could not reach VOXERA'), findsOneWidget);
+
+      SplashScreen.healthCheckOverride = () async => true;
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(
+        find.text('Everything you say lands here', skipOffstage: false),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets(
     'HomeDashboardScreen shows essential mic first and hides secondary tools until expanded',
