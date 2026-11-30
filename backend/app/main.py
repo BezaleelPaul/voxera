@@ -4,6 +4,7 @@ FastAPI Backend Application
 """
 from contextlib import asynccontextmanager
 import os
+import re
 import time
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -217,6 +218,56 @@ async def add_process_time_header(request: Request, call_next):
     response = await call_next(request)
     elapsed_ms = (time.perf_counter() - start) * 1000.0
     response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.1f}"
+    return response
+
+
+# --- Static asset caching -------------------------------------------------
+# Flutter's release build ships a large CanvasKit wasm bundle and a few MB of
+# JavaScript. Without Cache-Control headers the browser re-downloads them on
+# every visit and Cloudflare cannot edge-cache them. Entry points must stay
+# revalidated so a new deploy is picked up immediately; content-hashed assets
+# can be cached forever.
+_NO_CACHE_PATHS = {
+    "/",
+    "/index.html",
+    "/flutter_service_worker.js",
+    "/flutter_bootstrap.js",
+    "/flutter.js",
+    "/main.dart.js",
+    "/manifest.json",
+    "/version.json",
+    "/assets/AssetManifest.bin",
+    "/assets/AssetManifest.bin.json",
+    "/assets/FontManifest.json",
+    "/assets/NOTICES",
+}
+_STATIC_PREFIXES = ("/assets/", "/canvaskit/", "/icons/")
+_HASHED_ASSET = re.compile(r"[-.][0-9a-f]{8,}\.(?:js|json|wasm|css|png|jpe?g|gif|svg|webp|woff2?|ttf|otf|bin)$", re.IGNORECASE)
+
+
+@app.middleware("http")
+async def add_static_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.method not in ("GET", "HEAD"):
+        return response
+
+    path = request.url.path
+    if "cache-control" not in response.headers:
+        if path == "/health":
+            # Never let a CDN/browser answer the readiness probe from cache:
+            # the keep-alive ping must actually reach the socket to keep the
+            # free Render instance warm.
+            response.headers["Cache-Control"] = "no-store"
+        elif path in _NO_CACHE_PATHS:
+            response.headers["Cache-Control"] = "no-cache"
+        elif _HASHED_ASSET.search(path):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif path.startswith(_STATIC_PREFIXES):
+            response.headers["Cache-Control"] = "public, max-age=86400"
+
+    # Keep compressed/uncompressed variants correctly separated at the CDN.
+    if request.method == "GET":
+        response.headers.add_vary_header("Accept-Encoding")
     return response
 
 

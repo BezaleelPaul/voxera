@@ -3,6 +3,11 @@ name: Keep VOXERA warm
 # Render's free plan sleeps a service after ~15 minutes without traffic.
 # Pinging /health every 5 minutes keeps the demo hot at no cost.
 #
+# GitHub scheduled workflows are best-effort: runs can be delayed by many
+# minutes and are disabled after 60 days without repository activity. For a
+# guaranteed warm demo, also add a free external 5-minute monitor (e.g.
+# UptimeRobot or cron-job.org) on <service>/health, or upgrade the Render plan.
+#
 # If your Render URL is different, set a repository variable named
 # VOXERA_PUBLIC_URL (Settings -> Secrets and variables -> Actions -> Variables)
 # or edit the fallback below.
@@ -27,8 +32,9 @@ jobs:
         env:
           VOXERA_URL: ${{ vars.VOXERA_PUBLIC_URL || 'https://voxera-backend-s58s.onrender.com' }}
         run: |
+          probe="$VOXERA_URL/health?keepalive=$(date +%s)"
           for attempt in 1 2 3; do
-            if curl -fsS --max-time 60 "$VOXERA_URL/health"; then
+            if curl -fsS --max-time 60 -H 'Cache-Control: no-cache' "$probe"; then
               exit 0
             fi
             echo "Attempt $attempt failed; retrying in 20s..."

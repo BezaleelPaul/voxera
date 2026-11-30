@@ -85,7 +85,7 @@ VOXERA is a communication prototype, not an emergency dispatch system, a clinica
 
 The Round 2 submission includes this public repository, a short demonstration video and a text-readable pitch deck PDF. See `SUBMISSION_DEMO.md` for the recording runbook and exact prototype scope.
 
-## Public 24/7 hosting (Render)
+## Public hosting (Render + GitHub Pages)
 
 `render.yaml` deploys the whole prototype — Flutter web client and FastAPI — as one Docker web service on Render.
 
@@ -94,10 +94,30 @@ The Round 2 submission includes this public repository, a short demonstration vi
 3. Wait for the Docker build to finish, then open the service URL.
 4. Check that `/health` returns `{"status":"healthy",...}`. The current live deployment is <https://voxera-backend-s58s.onrender.com>.
 
-Render's free plan sleeps a service after roughly 15 minutes without traffic, so the first visit can take 60–90 seconds. The VOXERA splash screen waits for `/health` and retries automatically. To keep the demo warm:
+### Fastest link for demos (loads instantly)
 
-- The scheduled **Keep VOXERA warm** GitHub Actions workflow in `.github/workflows/keep-alive.yml` pings `/health` every 5 minutes. If your service has a different URL, set a repository variable named `VOXERA_PUBLIC_URL` under **Settings → Secrets and variables → Actions → Variables**.
-- For a guaranteed wake-up, add a free 5-minute HTTP monitor at an uptime service such as UptimeRobot, or run a local scheduler that curls `/health` every 5 minutes. The static Flutter page also starts the first `/health` request before the engine finishes booting, reducing the wait on a cold start.
-- You can also create a free 5-minute HTTP monitor at an uptime service such as UptimeRobot.
+Use the static **GitHub Pages** build as the entry point:
+
+**<https://bezaleelpaul.github.io/voxera/>**
+
+Pages is CDN-hosted and never sleeps, so the VOXERA shell and splash screen appear in under a second. The build already points at the Render API, so while a sleeping backend wakes the splash screen shows staged progress instead of a blank page. Opening the Render URL directly means the *backend* must wake before even the HTML is served, which is why that URL can sit blank for 60–90 seconds.
+
+### Keeping the backend warm (always-on)
+
+Render's free plan sleeps a web service after roughly 15 minutes without traffic, so a cold `/health` can take 60–90 seconds. Important: GitHub's **scheduled** Actions are best-effort — they can be delayed by many minutes and are disabled after 60 days of repository inactivity. This repository currently has a keep-alive workflow (`.github/workflows/keep-alive.yml`) but GitHub has not fired its schedule reliably, so **do not rely on it alone** for a live demo.
+
+Pick one of these for guaranteed warmth:
+
+- **External monitor (free, most reliable):** create a free 5-minute HTTP monitor (for example UptimeRobot or cron-job.org) pointing at `https://voxera-backend-s58s.onrender.com/health`. This is the recommended free-tier setup.
+- **Paid instance:** upgrade the Render service to an always-on plan, which removes sleep entirely.
+- **Manual trigger:** run the **Keep VOXERA warm** workflow from the Actions tab (or `gh workflow run keep-alive.yml`) before a demo.
+
+If your service has a different URL, set a repository variable named `VOXERA_PUBLIC_URL` under **Settings → Secrets and variables → Actions → Variables**.
+
+`/health` is sent with `Cache-Control: no-store`, so CDNs and browsers cannot answer the probe from cache — the ping always reaches the Render socket.
+
+### Static asset caching
+
+The backend serves the Flutter web build with explicit `Cache-Control` headers: entry points (`/`, `main.dart.js`, the service worker, asset manifests) are revalidated on every load so deploys appear immediately, while the large CanvasKit wasm bundle and other immutable assets are cached for a day (hashed assets for a year). This stops repeat visitors from re-downloading the multi-megabyte renderer through Render.
 
 The Blueprint intentionally uses `VOXERA_DB_PATH=:memory:`: rooms and messages are demo data and reset whenever Render restarts the service. Do not treat this deployment as persistent production storage.
