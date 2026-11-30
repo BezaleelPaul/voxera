@@ -1,13 +1,10 @@
 name: VOXERA Round 2 checks
 
 on:
-  push:
-    branches:
-      - main
-      - scaler-flow/round-2-submission
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   backend-tests:
