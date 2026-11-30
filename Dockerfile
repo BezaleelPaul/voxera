@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Build the Flutter web application.
-FROM ghcr.io/cirruslabs/flutter:stable AS frontend-build
+FROM ghcr.io/cirruslabs/flutter:3.50.1 AS frontend-build
 WORKDIR /workspace/frontend
 COPY frontend/pubspec.yaml frontend/pubspec.lock* ./
 RUN flutter pub get
