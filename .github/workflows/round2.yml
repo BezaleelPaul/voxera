@@ -47,7 +47,7 @@ jobs:
       - name: Validate Docker Compose configuration
         run: docker compose config --quiet
       - name: Build judge-ready image
-        run: docker build -t voxera:round-2 .
+        run: docker buildx build --load --cache-from type=gha --cache-to type=gha,mode=max -t voxera:round-2 .
       - name: Smoke-test the no-key container startup
         run: |
           docker compose up -d --no-build
