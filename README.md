@@ -91,8 +91,8 @@ The Round 2 submission includes this public repository, a short demonstration vi
 
 1. Sign in to [Render](https://render.com) and choose **New + → Blueprint**.
 2. Connect the `BezaleelPaul/voxera` repository and apply the Blueprint.
-3. Wait for the Docker build to finish, then open the service URL (default `https://voxera-backend.onrender.com`).
-4. Check `https://voxera-backend.onrender.com/health` returns `{"status":"healthy",...}`.
+3. Wait for the Docker build to finish, then open the service URL.
+4. Check that `/health` returns `{"status":"healthy",...}`. The current live deployment is <https://voxera-backend-s58s.onrender.com>.
 
 Render's free plan sleeps a service after roughly 15 minutes without traffic, so the first visit can take 60–90 seconds. The VOXERA splash screen waits for `/health` and retries automatically. To keep the demo warm:
 

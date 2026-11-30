@@ -25,7 +25,7 @@ jobs:
     steps:
       - name: Ping readiness endpoint
         env:
-          VOXERA_URL: ${{ vars.VOXERA_PUBLIC_URL || 'https://voxera-backend.onrender.com' }}
+          VOXERA_URL: ${{ vars.VOXERA_PUBLIC_URL || 'https://voxera-backend-s58s.onrender.com' }}
         run: |
           for attempt in 1 2 3; do
             if curl -fsS --max-time 60 "$VOXERA_URL/health"; then
