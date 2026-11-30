@@ -352,7 +352,7 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
                 ),
                 if (_isListening) ...[
                   const SizedBox(width: 10),
-                  const Semantics(
+                  Semantics(
                     liveRegion: true,
                     child: Text('Listening…', style: TextStyle(fontWeight: FontWeight.w600)),
                   ),
