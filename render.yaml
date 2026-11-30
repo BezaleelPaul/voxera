@@ -1,28 +1,41 @@
-# Render Blueprint — deploys the VOXERA backend as a free web service.
+# Render Blueprint — one public HTTPS service for the Flutter web app + API.
 #
-# One-click deploy: create a Render account, click "New +" → "Blueprint",
-# connect this GitHub repo, and Render provisions everything below.
-# The service is named `voxera-backend`, so it will be reachable at
-# https://voxera-backend.onrender.com (adjust the frontend build define
-# if you change the name).
+# The root Dockerfile builds the Flutter web client and serves it from the
+# FastAPI backend on the same origin, so a single Render web service is enough.
+#
+# Deploy: Render Dashboard -> New + -> Blueprint -> connect this repository.
+# The default URL is https://voxera-backend.onrender.com.
+#
+# Free plan note: Render sleeps a free service after ~15 minutes without
+# traffic. The scheduled "Keep VOXERA warm" workflow pings /health every
+# 10 minutes to keep it hot for demos. The first request after a long sleep
+# can take ~60-90 seconds; the VOXERA splash screen waits and retries.
 services:
   - type: web
     name: voxera-backend
     runtime: docker
-    rootDir: backend
     plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /health
+    autoDeploy: true
     envVars:
-      # Neural translation uses Google + MyMemory over HTTPS — no local model.
+      # The container listens on Render's injected PORT.
+      - key: VOXERA_ENABLE_LLM
+        value: "0"
       - key: VOXERA_ENABLE_WEB_TRANSLATE
         value: "1"
       - key: VOXERA_WEB_TIMEOUT
         value: "6.0"
-      # Local LLM bridge is optional and disabled in the cloud demo.
-      - key: VOXERA_ENABLE_LLM
-        value: "0"
       # Stateless demo database (re-seeds demo rooms on every boot).
       - key: VOXERA_DB_PATH
         value: ":memory:"
+      # Keep memory inside the free instance limit.
       - key: VOXERA_WHISPER_MODEL
-        value: base
+        value: tiny
+      - key: VOXERA_PRELOAD_WHISPER
+        value: "0"
+      - key: VOXERA_OFFLINE
+        value: "0"
+      - key: VOXERA_CORS_ORIGINS
+        value: https://voxera-backend.onrender.com

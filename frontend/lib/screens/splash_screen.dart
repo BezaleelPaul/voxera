@@ -11,6 +11,10 @@ import '../widgets/aurora_kit.dart';
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
+  /// Test hook: lets widget tests skip the real network readiness probe.
+  @visibleForTesting
+  static Future<bool> Function()? healthCheckOverride;
+
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
@@ -40,10 +44,15 @@ class _SplashScreenState extends State<SplashScreen>
     while (mounted && DateTime.now().isBefore(deadline)) {
       attempt++;
       try {
-        final response = await http
-            .get(Uri.parse('$apiBase/health'))
-            .timeout(const Duration(seconds: 8));
-        if (response.statusCode == 200) {
+        final override = SplashScreen.healthCheckOverride;
+        final healthy = override != null
+            ? await override()
+            : (await http
+                    .get(Uri.parse('$apiBase/health'))
+                    .timeout(const Duration(seconds: 8)))
+                .statusCode ==
+                200;
+        if (healthy) {
           if (!mounted) return;
           setState(() {
             _checkingService = false;

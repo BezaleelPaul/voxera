@@ -85,6 +85,18 @@ VOXERA is a communication prototype, not an emergency dispatch system, a clinica
 
 The Round 2 submission includes this public repository, a short demonstration video and a text-readable pitch deck PDF. See `SUBMISSION_DEMO.md` for the recording runbook and exact prototype scope.
 
-## Cloud deployment status
+## Public 24/7 hosting (Render)
 
-The repository includes a Render Blueprint as a starting point, but a public cloud deployment is not complete until a hosting service is provisioned, persistent storage is configured, and the deployed URL is smoke-tested. The current Blueprint still uses an in-memory database; do not treat it as persistent production storage.
+`render.yaml` deploys the whole prototype — Flutter web client and FastAPI — as one Docker web service on Render.
+
+1. Sign in to [Render](https://render.com) and choose **New + → Blueprint**.
+2. Connect the `BezaleelPaul/voxera` repository and apply the Blueprint.
+3. Wait for the Docker build to finish, then open the service URL (default `https://voxera-backend.onrender.com`).
+4. Check `https://voxera-backend.onrender.com/health` returns `{"status":"healthy",...}`.
+
+Render's free plan sleeps a service after roughly 15 minutes without traffic, so the first visit can take 60–90 seconds. The VOXERA splash screen waits for `/health` and retries automatically. To keep the demo warm:
+
+- The scheduled **Keep VOXERA warm** GitHub Actions workflow in `.github/workflows/keep-alive.yml` pings `/health` every 10 minutes. If your service has a different URL, set a repository variable named `VOXERA_PUBLIC_URL` under **Settings → Secrets and variables → Actions → Variables**.
+- You can also create a free 5-minute HTTP monitor at an uptime service such as UptimeRobot.
+
+The Blueprint intentionally uses `VOXERA_DB_PATH=:memory:`: rooms and messages are demo data and reset whenever Render restarts the service. Do not treat this deployment as persistent production storage.

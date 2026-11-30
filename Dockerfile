@@ -3,7 +3,8 @@
 # Build Flutter Web with the exact SDK line required by frontend/pubspec.yaml.
 FROM debian:bookworm-slim AS frontend-build
 ARG FLUTTER_VERSION=3.50.1
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update \
+    && apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
     ca-certificates curl git unzip xz-utils zip bash \
     && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" \
@@ -34,7 +35,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     VOXERA_WHISPER_MODEL=tiny \
     VOXERA_PRELOAD_WHISPER=0
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update \
+    && apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
     espeak-ng ffmpeg curl \
     && rm -rf /var/lib/apt/lists/*
 
@@ -47,6 +49,6 @@ COPY --from=frontend-build /workspace/frontend/build/web /frontend/build/web
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)" || exit 1
+  CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT', '8000'), timeout=3)" || exit 1
 
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

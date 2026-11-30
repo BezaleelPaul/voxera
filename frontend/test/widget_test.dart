@@ -10,11 +10,14 @@ import 'package:frontend/screens/home_dashboard_screen.dart';
 import 'package:frontend/screens/offline_phrasebook_screen.dart';
 import 'package:frontend/screens/push_to_talk_screen.dart';
 import 'package:frontend/screens/sign_language_screen.dart';
+import 'package:frontend/screens/splash_screen.dart';
 
 void main() {
   testWidgets('VOXERA App initial render test', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
+    SplashScreen.healthCheckOverride = () async => true;
+    addTearDown(() => SplashScreen.healthCheckOverride = null);
 
     await tester.pumpWidget(
       ProviderScope(
