@@ -217,7 +217,7 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('India Runs on Voice • 5 Tracks'),
+        title: const Text('VOXERA · Voice-first India'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -235,17 +235,17 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '89/100 Indians don\'t speak English.',
+                    'COMMUNICATE BEYOND LANGUAGE',
                     style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                   SizedBox(height: 6),
                   Text(
-                    'The next billion users won\'t type. They\'ll talk.',
+                    'Speak naturally. Be understood.',
                     style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                   SizedBox(height: 6),
                   Text(
-                    'Wispr Flow Filler Removal • 22 Scheduled Languages • Live from Bharat',
+                    'Kannada ↔ English • Voice-first • Accessible communication',
                     style: TextStyle(color: Color(0xFFFFD6F4), fontSize: 12),
                   ),
                 ],
