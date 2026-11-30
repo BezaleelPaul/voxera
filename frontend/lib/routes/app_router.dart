@@ -19,7 +19,9 @@ import '../screens/offline_phrasebook_screen.dart';
 import '../screens/bharat_tracks_screen.dart';
 
 final appRouter = GoRouter(
-  initialLocation: '/',
+  initialLocation: const bool.fromEnvironment('VOXERA_DEMO_MODE')
+      ? '/bharat-tracks'
+      : '/',
   routes: [
     GoRoute(path: '/', builder: (context, state) => const SplashScreen()),
     GoRoute(
