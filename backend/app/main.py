@@ -208,7 +208,6 @@ _WEB_BUILD_DIR = os.path.join(
 )
 if os.path.isdir(_WEB_BUILD_DIR):
     app.mount("/app", StaticFiles(directory=_WEB_BUILD_DIR, html=True), name="voxera_web_alias")
-    app.mount("/", StaticFiles(directory=_WEB_BUILD_DIR, html=True), name="voxera_web")
 
 @app.get("/")
 def read_root():
@@ -232,3 +231,7 @@ def health_check():
         "active_rooms": len(engine_instance.rooms),
         "llm_bridge": TranslationService.get_llm_status(),
     }
+
+# Mount the Flutter asset server last so API routes and /health keep priority.
+if os.path.isdir(_WEB_BUILD_DIR):
+    app.mount("/", StaticFiles(directory=_WEB_BUILD_DIR, html=True), name="voxera_web")
