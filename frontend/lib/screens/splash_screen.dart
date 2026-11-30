@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 
 import '../core/constants/app_constants.dart';
 import '../core/design/voxera_design.dart';
@@ -16,6 +17,10 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
+  bool _checkingService = true;
+  bool _serviceUnavailable = false;
+  String _statusMessage = 'Preparing your communication space…';
+
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 3200),
@@ -25,8 +30,52 @@ class _SplashScreenState extends State<SplashScreen>
   void initState() {
     super.initState();
     _ctrl.forward();
-    Future.delayed(const Duration(milliseconds: 1700), () {
-      if (mounted) context.go('/dashboard');
+    _waitForService();
+  }
+
+  Future<void> _waitForService() async {
+    final apiBase = AppConstants.resolveApiBaseUrl();
+    final deadline = DateTime.now().add(const Duration(seconds: 75));
+    var attempt = 0;
+    while (mounted && DateTime.now().isBefore(deadline)) {
+      attempt++;
+      try {
+        final response = await http
+            .get(Uri.parse('$apiBase/health'))
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200) {
+          if (!mounted) return;
+          setState(() {
+            _checkingService = false;
+            _serviceUnavailable = false;
+            _statusMessage = 'Your communication space is ready.';
+          });
+          await Future.delayed(const Duration(milliseconds: 450));
+          if (mounted) {
+            context.go(const bool.fromEnvironment('VOXERA_DEMO_MODE')
+                ? '/bharat-tracks'
+                : '/dashboard');
+          }
+          return;
+        }
+      } catch (_) {
+        // A sleeping free-tier service may need time to wake up.
+      }
+      if (!mounted) return;
+      setState(() {
+        _checkingService = true;
+        _serviceUnavailable = false;
+        _statusMessage = attempt < 3
+            ? 'Waking up VOXERA. This can take a little while…'
+            : 'Still connecting. Thanks for waiting…';
+      });
+      await Future.delayed(const Duration(seconds: 3));
+    }
+    if (!mounted) return;
+    setState(() {
+      _checkingService = false;
+      _serviceUnavailable = true;
+      _statusMessage = 'We could not reach VOXERA just now. Please try again.';
     });
   }
 
@@ -132,7 +181,48 @@ class _SplashScreenState extends State<SplashScreen>
                   style: VText.caption.copyWith(fontSize: 13, height: 1.5),
                 ),
               ),
-              const SizedBox(height: 30),
+              const SizedBox(height: 24),
+              SizedBox(
+                height: 42,
+                child: _checkingService
+                    ? const Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: VColors.aqua,
+                            ),
+                          ),
+                        ],
+                      )
+                    : _serviceUnavailable
+                        ? TextButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _checkingService = true;
+                                _serviceUnavailable = false;
+                              });
+                              _waitForService();
+                            },
+                            icon: const Icon(Icons.refresh_rounded),
+                            label: const Text('Try again'),
+                          )
+                        : const Icon(Icons.check_circle_outline,
+                            color: VColors.aqua, size: 24),
+              ),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                child: Text(
+                  _statusMessage,
+                  textAlign: TextAlign.center,
+                  style: VText.caption.copyWith(fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 22),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
