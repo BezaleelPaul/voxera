@@ -3,6 +3,7 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../core/constants/app_constants.dart';
 import 'speech_recorder_stub.dart'
     if (dart.library.io) 'speech_recorder_io.dart';
+import 'speech_transcript.dart';
 
 typedef SpeechResultCallback = void Function(String words, bool isFinal);
 
@@ -13,6 +14,9 @@ class SpeechRecognitionService {
   bool _usingLinuxMic = false;
   String _activeLang = 'en';
   SpeechResultCallback? _linuxCallback;
+  SpeechTranscript? _lastTranscript;
+
+  SpeechTranscript? get lastTranscript => _lastTranscript;
 
   static const Map<String, String> languageLocales = {
     'en': 'en_IN',
@@ -69,6 +73,7 @@ class SpeechRecognitionService {
     required SpeechResultCallback onResult,
   }) async {
     _activeLang = languageCode;
+    _lastTranscript = null;
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
       final started = await startLinuxMicRecording();
       if (started) {
@@ -94,7 +99,13 @@ class SpeechRecognitionService {
     try {
       await _speech.listen(
         onResult: (result) {
-          onResult(result.recognizedWords, result.finalResult);
+          final transcript = SpeechTranscript(
+            rawText: result.recognizedWords,
+            text: result.recognizedWords,
+            language: languageCode,
+          );
+          _lastTranscript = transcript;
+          onResult(transcript.text, result.finalResult);
         },
         localeId: localeId,
         listenFor: const Duration(seconds: 30),
@@ -111,12 +122,15 @@ class SpeechRecognitionService {
       _usingLinuxMic = false;
       final cb = _linuxCallback;
       _linuxCallback = null;
-      final text = await stopLinuxMicRecordingAndTranscribe(
+      final transcript = await stopLinuxMicRecordingAndTranscribe(
         apiBaseUrl: AppConstants.apiBaseUrl,
         languageCode: _activeLang,
       );
-      if (text != null && text.isNotEmpty && cb != null) {
-        cb(text, true);
+      if (transcript != null) {
+        _lastTranscript = transcript;
+        if (transcript.text.isNotEmpty && cb != null) {
+          cb(transcript.text, true);
+        }
       }
       return;
     }

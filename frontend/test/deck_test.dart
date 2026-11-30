@@ -27,6 +27,26 @@ class _FakeApi extends ApiService {
       'translation_tier': 'phrase_matrix',
     };
   }
+
+  @override
+  Future<Map<String, dynamic>> translateBatch({
+    required String text,
+    required String sourceLang,
+    required List<String> targetLanguages,
+    String? targetDialect,
+  }) async {
+    return {
+      'original_text': text,
+      'source_language': 'en',
+      'translations': [
+        await translate(
+          text: text,
+          sourceLang: sourceLang,
+          targetLang: 'kn',
+        ),
+      ],
+    };
+  }
 }
 
 class _SilentTts extends TtsService {

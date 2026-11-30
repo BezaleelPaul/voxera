@@ -8,6 +8,7 @@ import json
 import os
 import re
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional, Tuple
 from ..models.schemas import TranslationResponse
 from .indic_lexicon import (
@@ -18,6 +19,8 @@ from .indic_lexicon import (
     ROMANIZED_INPUT_MAP,
     ROMAN_TRANSLITERATIONS,
 )
+from . import web_translate
+from .speech_matcher import MatchResult, SpeechMatcher
 
 _LANG_NAMES: Dict[str, str] = {
     "en": "English",
@@ -64,6 +67,60 @@ _INTENT_TRIGGERS: List[Tuple[str, List[str]]] = [
     ("yes", ["yes", "haan", "haudu", "ಹೌದು", "हाँ", "ஆம்", "అవును"]),
     ("no", ["no ", "nahin", "illa", "ಇಲ್ಲ", "नहीं", "இல்லை", "కాదు"]),
 ]
+
+# Words that carry no meaning once an intent trigger has matched.  Used to
+# decide whether a short code-switched phrase ("bhai please paani dena") should
+# use the fast compositional tier or the higher-quality neural tier.
+_FILLER_WORDS = {
+    "a", "an", "and", "bhai", "behen", "bro", "dost", "friend", "garu", "ji",
+    "karo", "kar", "kari", "kori", "dena", "do", "de", "dijiye", "please",
+    "pls", "plz", "sir", "madam", "the", "to", "me", "my", "i", "am", "is",
+    "some", "little", "kindly", "just", "only", "also", "for", "of", "now",
+    "have", "has", "severe", "really", "very", "much", "bad", "call", "get",
+    "give", "bring", "want", "need", "in", "an", "on", "at", "with", "from",
+    "by", "here", "there", "this", "that", "please",
+}
+
+_INDIC_RANGES = (
+    (0x0900, 0x097F), (0x0980, 0x09FF), (0x0A00, 0x0A7F), (0x0A80, 0x0AFF),
+    (0x0B00, 0x0B7F), (0x0B80, 0x0BFF), (0x0C00, 0x0C7F), (0x0C80, 0x0CFF),
+    (0x0D00, 0x0D7F), (0x0600, 0x06FF),
+)
+
+
+def _contains_indic_script(text: str) -> bool:
+    for ch in text:
+        cp = ord(ch)
+        if any(lo <= cp <= hi for lo, hi in _INDIC_RANGES):
+            return True
+    return False
+
+
+def _is_ascii(text: str) -> bool:
+    return all(ord(ch) < 128 for ch in text)
+
+
+def _should_compose(text: str, matched_keys: List[str]) -> bool:
+    """Use the fast intent composer only when it can faithfully cover the text.
+
+    Full native-script sentences always go to the neural tier because word
+    order and grammar matter there; short English/Code-switched inputs keep the
+    deterministic community phrasebook path.
+    """
+    if not matched_keys:
+        return False
+    if _contains_indic_script(text):
+        return False
+    remainder = f" {text.lower()} "
+    for key in matched_keys:
+        for trigger_key, triggers in _INTENT_TRIGGERS:
+            if trigger_key != key:
+                continue
+            for trigger in triggers:
+                remainder = remainder.replace(trigger, " ")
+    leftover = re.findall(r"[a-z']+", remainder)
+    return all(word in _FILLER_WORDS for word in leftover)
+
 
 
 class TranslationService:
@@ -281,6 +338,9 @@ class TranslationService:
             "fallback_model": fallback_model,
             "timeout_seconds": timeout,
             "available_models": available_models,
+            "web_translate_enabled": os.environ.get(
+                "VOXERA_ENABLE_WEB_TRANSLATE", "1"
+            ) == "1",
         }
 
     @staticmethod
@@ -306,15 +366,17 @@ class TranslationService:
                 {
                     "role": "system",
                     "content": (
-                        f"Translate the user's message from {src_name} to {tgt_name}{dialect_clause} "
-                        "concisely and naturally in the target language's standard script. "
-                        "Return ONLY the translated text."
+                        f"You are a professional {src_name} to {tgt_name} translator for India. "
+                        f"Translate the user's message naturally into {tgt_name}{dialect_clause}, "
+                        "using the standard native script. Preserve names, numbers, and intent. "
+                        "Do not explain, transliterate, or add notes. "
+                        "Return only the translated sentence."
                     ),
                 },
                 {"role": "user", "content": text},
             ],
-            "temperature": 0.1,
-            "max_tokens": 120,
+            "temperature": 0.0,
+            "max_tokens": 220,
         }
         headers = {"Content-Type": "application/json"}
         api_key = os.environ.get("VOXERA_LLM_API_KEY", "").strip()
@@ -369,6 +431,91 @@ class TranslationService:
                 continue
         return None
 
+    # ------------------------------------------------------------------
+    # Online neural bridge
+    # ------------------------------------------------------------------
+    @classmethod
+    def _online_translate(
+        cls,
+        text: str,
+        source_lang: str,
+        target_lang: str,
+    ) -> Optional[dict]:
+        """Return {text, transliteration, detected_language, provider} or None."""
+        if os.environ.get("VOXERA_ENABLE_WEB_TRANSLATE", "1") != "1":
+            return None
+        timeout = float(os.environ.get("VOXERA_WEB_TIMEOUT", "6.0"))
+
+        # Free-form ASCII input may be English *or* Romanized Indic.  Let the
+        # provider detect it so "mujhe bazaar jana hai" is not treated as English.
+        provider_source = (
+            "auto"
+            if source_lang in {"auto", ""} or (_is_ascii(text) and source_lang == "en")
+            else source_lang
+        )
+        result = web_translate.translate_google(
+            text, provider_source, target_lang, timeout=timeout
+        )
+        if not result:
+            if source_lang not in {"auto", ""}:
+                result = web_translate.translate_mymemory(
+                    text, source_lang, target_lang, timeout=timeout
+                )
+            return result
+
+        detected = (result.get("detected_language") or "").lower()
+        output = result.get("text", "")
+        # Romanized Kannada/Telugu is often returned as-is.  Convert it to the
+        # native script first, then translate again.
+        if (
+            detected
+            and detected not in {"en", ""}
+            and detected not in web_translate.GOOGLE_UNSUPPORTED
+            and _is_ascii(text)
+            and _is_ascii(output)
+        ):
+            native = web_translate.transliterate_romanized(text, detected, timeout=timeout)
+            if native:
+                retry = web_translate.translate_google(
+                    native, detected, target_lang, timeout=timeout
+                )
+                if retry:
+                    retry["detected_language"] = detected
+                    retry["source_native_text"] = native
+                    return retry
+        return result
+
+    @staticmethod
+    def _clean_llm_output(
+        output: Optional[str], source_text: str, target_lang: str
+    ) -> Optional[str]:
+        if not output:
+            return None
+        cleaned = output.strip().strip('"\'`').strip()
+        cleaned = re.sub(
+            r"^(translation|translated text|output|answer)\s*[:\-]\s*",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+        cleaned = cleaned.split("\n")[0].strip().strip('"\'`').strip()
+        if not cleaned:
+            return None
+        if TranslationService._norm_text(cleaned) == TranslationService._norm_text(
+            source_text
+        ):
+            return None
+        if target_lang != "en":
+            letters = [c for c in cleaned if c.isalpha()]
+            if letters:
+                latin_ratio = sum(1 for c in letters if ord(c) < 128) / len(letters)
+                if latin_ratio > 0.55:
+                    return None
+        return cleaned
+
+    # ------------------------------------------------------------------
+    # Public translation API
+    # ------------------------------------------------------------------
     @classmethod
     def translate(
         cls,
@@ -376,9 +523,11 @@ class TranslationService:
         source_lang: str,
         target_lang: str,
         target_dialect: Optional[str] = None,
+        _match: Optional[MatchResult] = None,
     ) -> TranslationResponse:
         cleaned = text.strip()
-        if not source_lang or source_lang.lower() == "auto":
+        auto_source = not source_lang or source_lang.lower() == "auto"
+        if auto_source:
             source_lang = cls.detect_language(cleaned) if cleaned else "en"
         if not cleaned:
             return TranslationResponse(
@@ -394,31 +543,70 @@ class TranslationService:
             )
         lower = cleaned.lower()
 
+        # Accent/slang tolerance: map messy ASR output ("watur", "paani do yaar",
+        # "aspatre ellide") onto a canonical intent before translating.  The
+        # original words are still returned so the UI can show what was heard.
+        match = _match if _match is not None else SpeechMatcher.match(
+            cleaned, source_lang
+        )
+        matched = match.confident and match.canonical_key is not None
+        effective_text = match.normalized_text if matched else cleaned
+        understood_key = match.canonical_key if matched else None
+        normalized_text = (
+            effective_text
+            if effective_text.strip().lower() != cleaned.strip().lower()
+            else ""
+        )
+        match_score = match.score if matched else 0.0
+
+        # Same-language output: keep the original but upgrade Romanized Indic
+        # into its native script so every card still feels complete.
         if source_lang == target_lang and not target_dialect:
-            canonical_same = cls.resolve_canonical_key(cleaned, source_lang)
+            canonical_same = understood_key or cls.resolve_canonical_key(
+                cleaned, source_lang
+            )
             translit = (
                 ROMAN_TRANSLITERATIONS.get(target_lang, {}).get(canonical_same, "")
                 if canonical_same
                 else ""
             )
+            translated_same = cleaned
+            tier = "same_language"
+            if matched and understood_key:
+                translated_same = PAN_INDIAN_PHRASES.get(target_lang, {}).get(
+                    understood_key, effective_text
+                )
+                tier = "speech_intent"
+            elif _is_ascii(cleaned) and target_lang not in {"en", ""}:
+                native = web_translate.transliterate_romanized(cleaned, target_lang)
+                if native:
+                    translated_same = native
+                    translit = translit or cleaned
+                    tier = "romanized_native"
             return TranslationResponse(
                 original_text=cleaned,
-                translated_text=cleaned,
+                translated_text=translated_same,
                 transliteration=translit,
                 source_language=source_lang,
                 target_language=target_lang,
-                confidence=1.0,
-                translation_tier="same_language",
+                confidence=1.0 if matched else 1.0,
+                translation_tier=tier,
                 mapped_aac_symbols=cls.extract_aac_symbols(cleaned),
                 sign_language_match=cls._match_sign_language(cleaned, lower),
+                normalized_text=normalized_text,
+                matched_intent=understood_key,
+                match_score=match_score,
             )
 
-        canonical_key = cls.resolve_canonical_key(cleaned, source_lang)
+        canonical_key = understood_key or cls.resolve_canonical_key(
+            cleaned, source_lang
+        )
         translated_text: Optional[str] = None
         transliteration = ""
-        confidence = 0.98
-        tier = "phrase_matrix"
+        confidence = 0.99 if matched else 0.98
+        tier = "speech_intent" if matched else "phrase_matrix"
 
+        # Tier 1: exact phrasebook / speech intent / learned community dialect.
         if canonical_key:
             dialect_variant = cls._adapt_to_dialect(canonical_key, target_dialect)
             if dialect_variant:
@@ -435,7 +623,7 @@ class TranslationService:
                 canonical_key, ""
             )
         else:
-            # Check learned dialect direct standard_text match when target == base_language
+            # Community-created dialect pairs can act as exact matches.
             cls._ensure_learned_loaded()
             norm = cls._norm_text(cleaned)
             if norm in cls._learned_dialects:
@@ -445,10 +633,12 @@ class TranslationService:
                     confidence = 0.95
                     tier = "community_learned"
 
-        # Tier 3: Compositional multi-intent translation
+        # Tier 2: deterministic composition for short code-switched phrases.
         if not translated_text:
-            composed, matched_keys = cls._compose_from_intents(cleaned, target_lang)
-            if composed:
+            composed, matched_keys = cls._compose_from_intents(
+                effective_text, target_lang
+            )
+            if composed and _should_compose(effective_text, matched_keys):
                 translated_text = composed
                 translit_parts = [
                     ROMAN_TRANSLITERATIONS.get(target_lang, {}).get(k, "")
@@ -458,21 +648,42 @@ class TranslationService:
                 confidence = 0.88
                 tier = "compositional_intent"
 
-        # Tier 4: Optional local LLM fallback (when VOXERA_ENABLE_LLM=1)
+        # Tier 3: real neural translation (the main quality path for free text).
+        if not translated_text:
+            online = cls._online_translate(effective_text, source_lang, target_lang)
+            if online and online.get("text"):
+                translated_text = online["text"]
+                transliteration = online.get("transliteration", "") or ""
+                confidence = float(online.get("confidence", 0.93))
+                tier = online.get("provider", "neural_translate")
+                detected = (online.get("detected_language") or "").lower()
+                if auto_source and detected and detected not in {"auto", ""}:
+                    source_lang = detected
+                if not transliteration and target_lang != "en":
+                    transliteration = web_translate.romanize(
+                        translated_text, target_lang
+                    )
+
+        # Tier 4: local LLM bridge for pairs the web providers do not support.
         if not translated_text:
             llm_out = cls._try_llm_translate(
-                cleaned, source_lang, target_lang, target_dialect=target_dialect
+                effective_text,
+                source_lang,
+                target_lang,
+                target_dialect=target_dialect,
             )
+            llm_out = cls._clean_llm_output(llm_out, cleaned, target_lang)
             if llm_out:
                 translated_text = llm_out
                 confidence = 0.86
                 tier = "llm_bridge"
 
-        # Tier 5: Graceful offline fallback
+        # Tier 5: honest offline behaviour.  Never fabricate a "[KN] English"
+        # string: keep the source text and surface the low confidence instead.
         if not translated_text:
-            translated_text = f"[{target_lang.upper()}] {cleaned}"
-            confidence = 0.70
-            tier = "offline_fallback"
+            translated_text = cleaned
+            confidence = 0.45
+            tier = "offline_original"
 
         aac_symbols = cls.extract_aac_symbols(f"{cleaned} {translated_text}")
         sign_match = cls._match_sign_language(f"{cleaned} {translated_text}", lower)
@@ -487,7 +698,77 @@ class TranslationService:
             translation_tier=tier,
             mapped_aac_symbols=aac_symbols,
             sign_language_match=sign_match,
+            normalized_text=normalized_text,
+            matched_intent=understood_key,
+            match_score=match_score,
         )
+
+    @classmethod
+    def translate_many(
+        cls,
+        text: str,
+        source_lang: str,
+        target_languages: List[str],
+        target_dialect: Optional[str] = None,
+    ) -> List[TranslationResponse]:
+        """Translate one utterance into several languages concurrently."""
+        cleaned = text.strip()
+        if not cleaned:
+            return []
+        if not source_lang or source_lang.lower() == "auto":
+            source_lang = cls.detect_language(cleaned)
+
+        targets: List[str] = []
+        for target in target_languages:
+            target = (target or "").strip()
+            if target and target not in targets:
+                targets.append(target)
+        if not targets:
+            return []
+
+        # Score the utterance against the phonetic phrase index once, then
+        # reuse the canonical intent for every target language.
+        match = SpeechMatcher.match(cleaned, source_lang)
+        if len(targets) == 1:
+            return [
+                cls.translate(
+                    cleaned,
+                    source_lang,
+                    targets[0],
+                    target_dialect,
+                    _match=match,
+                )
+            ]
+
+        workers = max(1, min(8, len(targets)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [
+                pool.submit(
+                    cls.translate,
+                    cleaned,
+                    source_lang,
+                    target,
+                    target_dialect,
+                    _match=match,
+                )
+                for target in targets
+            ]
+            results: List[TranslationResponse] = []
+            for future in futures:
+                try:
+                    results.append(future.result())
+                except Exception:
+                    results.append(
+                        TranslationResponse(
+                            original_text=cleaned,
+                            translated_text=cleaned,
+                            source_language=source_lang,
+                            target_language="en",
+                            confidence=0.3,
+                            translation_tier="error",
+                        )
+                    )
+        return results
 
     @staticmethod
     def _match_sign_language(text: str, lower: str) -> Optional[str]:

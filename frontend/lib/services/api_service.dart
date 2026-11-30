@@ -8,7 +8,8 @@ import '../models/isl_phrase.dart';
 
 class ApiService {
   final String baseUrl;
-  ApiService({this.baseUrl = AppConstants.apiBaseUrl});
+  ApiService({String? baseUrl})
+      : baseUrl = baseUrl ?? AppConstants.resolveApiBaseUrl();
 
   Future<RoomState> createRoom(String name, CommunicationProfile host) async {
     final response = await http.post(
@@ -107,17 +108,45 @@ class ApiService {
     required String targetLang,
     String? targetDialect,
   }) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/api/v1/translate'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'text': text,
-        'source_language': sourceLang,
-        'target_language': targetLang,
-        if (targetDialect != null && targetDialect.isNotEmpty)
-          'target_dialect': targetDialect,
-      }),
-    );
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/api/v1/translate'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'text': text,
+            'source_language': sourceLang,
+            'target_language': targetLang,
+            if (targetDialect != null && targetDialect.isNotEmpty)
+              'target_dialect': targetDialect,
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body);
+    }
+    throw Exception('Failed to translate: ${response.body}');
+  }
+
+  /// Translate one utterance into every selected language in a single request.
+  Future<Map<String, dynamic>> translateBatch({
+    required String text,
+    required String sourceLang,
+    required List<String> targetLanguages,
+    String? targetDialect,
+  }) async {
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/api/v1/translate/batch'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'text': text,
+            'source_language': sourceLang,
+            'target_languages': targetLanguages,
+            if (targetDialect != null && targetDialect.isNotEmpty)
+              'target_dialect': targetDialect,
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
     if (response.statusCode == 200) {
       return jsonDecode(response.body);
     }

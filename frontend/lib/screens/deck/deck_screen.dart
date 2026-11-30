@@ -33,15 +33,20 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
   bool _busy = false;
   bool _autoSpeak = true;
   String _partial = '';
-  String _target = 'en';
+  late List<String> _targets;
 
   @override
   void initState() {
     super.initState();
-    final preferred = ref.read(profileProvider).preferredLanguage;
-    // English is the default profile on a fresh install; make the first
-    // translation meaningful by writing back into an Indic language.
-    _target = preferred == 'en' ? 'kn' : preferred;
+    final profile = ref.read(profileProvider);
+    final preferred = profile.preferredLanguage;
+    final selected = <String>[
+      if (preferred != 'en') preferred,
+      ...profile.outputLanguages,
+      if (preferred == 'en') ...['kn', 'hi', 'ta', 'te'],
+    ];
+    _targets = selected.toSet().toList();
+    if (_targets.isEmpty) _targets = ['kn', 'hi', 'ta', 'te'];
   }
 
   @override
@@ -63,6 +68,23 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
         code.toUpperCase();
   }
 
+  String get _targetSummary {
+    if (_targets.length == 1) return _native(_targets.first);
+    if (_targets.length == 2) {
+      return '${_native(_targets[0])} · ${_native(_targets[1])}';
+    }
+    return '${_native(_targets[0])} · ${_native(_targets[1])} '
+        '+${_targets.length - 2}';
+  }
+
+  String get _targetEnglishSummary {
+    if (_targets.length == 1) return _english(_targets.first);
+    if (_targets.length <= 3) {
+      return _targets.map(_english).join(', ');
+    }
+    return '${_targets.take(2).map(_english).join(', ')} +${_targets.length - 2}';
+  }
+
   void _scrollTop() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
@@ -77,9 +99,14 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
   Future<void> _toggleMic() async {
     if (_listening) {
       setState(() => _listening = false);
-      final text = _partial.trim();
       await _speech.stopListening();
-      if (text.isNotEmpty) await _submit(text);
+      final transcript = _speech.lastTranscript;
+      if (transcript != null && transcript.text.trim().isNotEmpty) {
+        await _submit(
+          transcript.text,
+          heard: transcript.wasNormalized ? transcript.rawText : null,
+        );
+      }
       return;
     }
 
@@ -101,7 +128,7 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
     );
   }
 
-  Future<void> _submit(String raw) async {
+  Future<void> _submit(String raw, {String? heard}) async {
     final text = raw.trim();
     if (text.isEmpty || _busy) return;
     if (_outputs.isNotEmpty && _outputs.first.source == text) return;
@@ -115,39 +142,62 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
     try {
       final res = await ref
           .read(apiServiceProvider)
-          .translate(text: text, sourceLang: 'auto', targetLang: _target);
+          .translateBatch(
+            text: text,
+            sourceLang: 'auto',
+            targetLanguages: _targets,
+          );
       if (!mounted) return;
-      final translated = (res['translated_text'] ?? '').toString();
+
+      final rawTranslations = (res['translations'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+      final detected = (res['source_language'] ?? 'auto').toString();
+      final translations = [
+        for (final item in rawTranslations)
+          _Translation(
+            target: (item['target_language'] ?? '').toString(),
+            text: (item['translated_text'] ?? '').toString(),
+            transliteration: (item['transliteration'] ?? '').toString(),
+            confidence: (item['confidence'] as num?)?.toDouble() ?? 0,
+            tier: (item['translation_tier'] ?? '').toString(),
+          ),
+      ];
+
       setState(() {
         _busy = false;
         _outputs.insert(
           0,
           _Output(
             source: (res['original_text'] ?? text).toString(),
-            translated: translated,
-            transliteration: (res['transliteration'] ?? '').toString(),
-            detected: (res['source_language'] ?? 'auto').toString(),
-            target: (res['target_language'] ?? _target).toString(),
-            confidence: (res['confidence'] as num?)?.toDouble() ?? 0,
-            tier: (res['translation_tier'] ?? '').toString().replaceAll(
-              '_',
-              ' ',
-            ),
+            heard: heard,
+            detected: detected,
+            translations: translations,
             at: DateTime.now(),
           ),
         );
       });
-      if (_autoSpeak && translated.isNotEmpty) {
-        ref.read(ttsServiceProvider).speak(translated, language: _target);
+
+      if (_autoSpeak && translations.isNotEmpty) {
+        final primary = translations.first;
+        if (primary.text.isNotEmpty && primary.tier != 'offline_original') {
+          ref
+              .read(ttsServiceProvider)
+              .speak(primary.text, language: primary.target);
+        }
       }
       _scrollTop();
     } catch (_) {
       if (!mounted) return;
       setState(() => _busy = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
+        SnackBar(
+          content: const Text(
             'Translation engine unreachable. Is the backend running?',
+          ),
+          action: SnackBarAction(
+            label: 'Retry',
+            onPressed: () => _submit(text),
           ),
         ),
       );
@@ -161,19 +211,31 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
     _submit(text);
   }
 
-  Future<void> _pickTarget() async {
-    final picked = await showLanguagePicker(
+  Future<void> _pickTargets() async {
+    final picked = await showLanguageMultiPicker(
       context,
-      title: 'Speak to them in',
+      title: 'Translate into',
       options: AppConstants.supportedLanguages.entries.toList(),
-      selected: _target,
+      selected: _targets,
+      presets: const [
+        MapEntry('Top 4', 'kn,hi,ta,te'),
+        MapEntry('South', 'kn,ta,te,ml'),
+        MapEntry('North', 'hi,pa,gu,mr'),
+        MapEntry('West & East', 'mr,gu,bn,or'),
+        MapEntry('All India', 'kn,hi,ta,te,ml,mr,bn,gu,pa,or,as,ur'),
+        MapEntry('English + 3', 'en,kn,hi,ta'),
+      ],
     );
-    if (picked == null) return;
-    setState(() => _target = picked);
-    ref.read(profileProvider.notifier).setLanguage(picked);
+    if (picked == null || picked.isEmpty) return;
+    setState(() => _targets = picked);
+    ref.read(profileProvider.notifier).setOutputLanguages(picked);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Output language: ${_english(picked)}')),
+        SnackBar(
+          content: Text(
+            'Output languages: ${picked.map(_english).join(', ')}',
+          ),
+        ),
       );
     }
   }
@@ -214,14 +276,13 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
   @override
   Widget build(BuildContext context) {
     return VoxeraStage(
-      contentMaxWidth: 720,
+      contentMaxWidth: 760,
       child: Column(
         children: [
           _Header(
-            target: _target,
-            native: _native(_target),
+            targetSummary: _targetSummary,
             autoSpeak: _autoSpeak,
-            onTarget: _pickTarget,
+            onTarget: _pickTargets,
             onToggleSpeak: () => setState(() => _autoSpeak = !_autoSpeak),
             onMore: _openTools,
           ),
@@ -229,14 +290,19 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
             listening: _listening,
             busy: _busy,
             outputCount: _outputs.length,
-            languageCount: _outputs.map((o) => o.target).toSet().length,
-            target: _english(_target),
+            languageCount: _outputs
+                .expand((o) => o.translations)
+                .map((t) => t.target)
+                .toSet()
+                .length,
+            target: _targetEnglishSummary,
             onClear: _outputs.isEmpty ? null : () => setState(_outputs.clear),
           ),
           Expanded(
             child: _outputs.isEmpty && !_listening && _partial.isEmpty
                 ? _EmptyState(
-                    targetNative: _native(_target),
+                    targetSummary: _targetSummary,
+                    targetCount: _targets.length,
                     onExample: _submit,
                   )
                 : ListView.builder(
@@ -250,7 +316,7 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
                           listening: _listening,
                           busy: _busy,
                           partial: _partial,
-                          target: _native(_target),
+                          target: _targetSummary,
                         );
                       }
                       final oi = index - (live ? 1 : 0);
@@ -261,18 +327,20 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
                         child: _OutputCard(
                           output: item,
                           newest: newest,
-                          native: _native(item.target),
-                          english: _english(item.target),
+                          native: _native,
+                          english: _english,
                           detected: _english(item.detected),
-                          onSpeak: () => ref
+                          onSpeak: (translation) => ref
                               .read(ttsServiceProvider)
-                              .speak(item.translated, language: item.target),
+                              .speak(translation.text,
+                                  language: translation.target),
                         ),
                       );
                     },
                   ),
           ),
           _QuickChips(
+            onLanguages: _pickTargets,
             onAac: () => context.push('/aac-board'),
             onSign: () => context.push('/sign-language'),
             onRooms: _openRooms,
@@ -297,16 +365,14 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
 // ---------------------------------------------------------------------------
 
 class _Header extends StatelessWidget {
-  final String target;
-  final String native;
+  final String targetSummary;
   final bool autoSpeak;
   final VoidCallback onTarget;
   final VoidCallback onToggleSpeak;
   final VoidCallback onMore;
 
   const _Header({
-    required this.target,
-    required this.native,
+    required this.targetSummary,
     required this.autoSpeak,
     required this.onTarget,
     required this.onToggleSpeak,
@@ -341,12 +407,12 @@ class _Header extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(
-                    Icons.arrow_forward_rounded,
-                    size: 13,
+                    Icons.translate_rounded,
+                    size: 14,
                     color: VColors.aqua,
                   ),
                   const SizedBox(width: 6),
-                  Text(native, style: VText.title.copyWith(fontSize: 13)),
+                  Text(targetSummary, style: VText.title.copyWith(fontSize: 13)),
                   const SizedBox(width: 4),
                   const Icon(
                     Icons.expand_more_rounded,
@@ -453,35 +519,104 @@ class _StatusLine extends StatelessWidget {
 // Output stream
 // ---------------------------------------------------------------------------
 
-class _Output {
-  final String source;
-  final String translated;
-  final String transliteration;
-  final String detected;
+class _Translation {
   final String target;
+  final String text;
+  final String transliteration;
   final double confidence;
   final String tier;
-  final DateTime at;
 
-  _Output({
-    required this.source,
-    required this.translated,
-    required this.transliteration,
-    required this.detected,
+  const _Translation({
     required this.target,
+    required this.text,
+    required this.transliteration,
     required this.confidence,
     required this.tier,
+  });
+
+  bool get isOffline => tier == 'offline_original' || tier == 'error';
+}
+
+class _Output {
+  final String source;
+  final String? heard;
+  final String detected;
+  final List<_Translation> translations;
+  final DateTime at;
+
+  const _Output({
+    required this.source,
+    this.heard,
+    required this.detected,
+    required this.translations,
     required this.at,
   });
+
+  _Translation? get primary => translations.isEmpty ? null : translations.first;
+
+  bool get wasHeard => heard != null && heard!.isNotEmpty;
+}
+
+String _tierLabel(String tier) {
+  switch (tier) {
+    case 'phrase_matrix':
+      return 'Phrasebook';
+    case 'speech_intent':
+      return 'AI understood';
+    case 'dialect_adapted':
+      return 'Dialect adapted';
+    case 'community_learned':
+      return 'Community';
+    case 'compositional_intent':
+      return 'Composed';
+    case 'google_neural':
+      return 'Neural';
+    case 'mymemory':
+      return 'Translation memory';
+    case 'llm_bridge':
+      return 'Local LLM';
+    case 'romanized_native':
+      return 'Native script';
+    case 'same_language':
+      return 'Original';
+    case 'offline_original':
+      return 'Offline';
+    case 'error':
+      return 'Unavailable';
+    default:
+      return tier.replaceAll('_', ' ');
+  }
+}
+
+Color _tierColor(String tier) {
+  switch (tier) {
+    case 'google_neural':
+      return VColors.aqua;
+    case 'speech_intent':
+      return VColors.success;
+    case 'dialect_adapted':
+    case 'community_learned':
+      return VColors.rose;
+    case 'phrase_matrix':
+    case 'compositional_intent':
+      return VColors.saffron;
+    case 'llm_bridge':
+      return VColors.iris;
+    case 'offline_original':
+    case 'error':
+      return VColors.textFaint;
+    default:
+      return VColors.cobalt;
+  }
 }
 
 class _OutputCard extends StatelessWidget {
   final _Output output;
   final bool newest;
-  final String native;
-  final String english;
+  final String Function(String code) native;
+  final String Function(String code) english;
   final String detected;
-  final VoidCallback onSpeak;
+  final ValueChanged<_Translation> onSpeak;
 
   const _OutputCard({
     required this.output,
@@ -494,6 +629,10 @@ class _OutputCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final primary = output.primary;
+    final many = output.translations.length > 3;
+    final baseSize = newest ? (many ? 20.0 : 24.0) : (many ? 16.0 : 19.0);
+
     final content = Padding(
       padding: EdgeInsets.all(newest ? 18 : 14),
       child: Column(
@@ -510,14 +649,17 @@ class _OutputCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              Text(
-                '$detected → $english',
-                style: VText.micro.copyWith(
-                  fontSize: 9,
-                  color: newest ? VColors.aqua : VColors.textFaint,
+              Expanded(
+                child: Text(
+                  '$detected → ${output.translations.length == 1 ? english(output.translations.first.target) : '${output.translations.length} languages'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: VText.micro.copyWith(
+                    fontSize: 9,
+                    color: newest ? VColors.aqua : VColors.textFaint,
+                  ),
                 ),
               ),
-              const Spacer(),
               Text(
                 '${output.at.hour.toString().padLeft(2, '0')}:${output.at.minute.toString().padLeft(2, '0')}',
                 style: VText.micro.copyWith(
@@ -525,63 +667,136 @@ class _OutputCard extends StatelessWidget {
                   color: VColors.textFaint,
                 ),
               ),
-              const SizedBox(width: 8),
-              GestureDetector(
-                onTap: onSpeak,
-                child: Icon(
-                  Icons.volume_up_rounded,
-                  size: newest ? 19 : 17,
-                  color: newest ? VColors.aqua : VColors.textMuted,
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (output.wasHeard) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 2,
+                  height: newest ? 28 : 22,
+                  margin: const EdgeInsets.only(right: 10, top: 2),
+                  decoration: BoxDecoration(
+                    color: VColors.aqua.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'HEARD',
+                        style: VText.micro.copyWith(
+                          fontSize: 8,
+                          letterSpacing: 1,
+                          color: VColors.textFaint,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '“${output.heard}”',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: VText.caption.copyWith(
+                          fontSize: newest ? 12 : 11,
+                          fontStyle: FontStyle.italic,
+                          color: VColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 12,
+                            color: VColors.success,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'understood as',
+                            style: VText.micro.copyWith(
+                              fontSize: 8.5,
+                              color: VColors.success,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 2,
+                height: newest ? 38 : 28,
+                margin: const EdgeInsets.only(right: 10, top: 2),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  output.source,
+                  maxLines: newest ? 3 : 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: VText.caption.copyWith(
+                    fontSize: newest ? 12.5 : 11.5,
+                    color: VColors.textMuted,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            output.source,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: VText.caption.copyWith(fontSize: newest ? 12.5 : 11.5),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            output.translated,
-            style: VText.headline.copyWith(
-              fontSize: newest ? 24 : 19,
-              height: 1.3,
-              color: newest ? VColors.text : VColors.textMuted,
-            ),
-          ),
-          if (output.transliteration.isNotEmpty) ...[
-            const SizedBox(height: 5),
-            Text(
-              output.transliteration,
-              style: VText.caption.copyWith(
-                fontSize: newest ? 12.5 : 11,
-                color: VColors.aqua.withValues(alpha: newest ? 1 : 0.7),
-                fontStyle: FontStyle.italic,
-              ),
-            ),
-          ],
-          if (newest) ...[
+          if (output.translations.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Row(
+            Container(
+              height: 1,
+              color: Colors.white.withValues(alpha: 0.07),
+            ),
+            const SizedBox(height: 10),
+            for (var i = 0; i < output.translations.length; i++) ...[
+              _TranslationBlock(
+                translation: output.translations[i],
+                newest: newest,
+                primary: i == 0,
+                native: native(output.translations[i].target),
+                english: english(output.translations[i].target),
+                fontSize: baseSize,
+                onSpeak: () => onSpeak(output.translations[i]),
+              ),
+              if (i != output.translations.length - 1)
+                const SizedBox(height: 12),
+            ],
+          ],
+          if (newest && primary != null) ...[
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                VStatusChip(label: native, color: VColors.iris),
-                const SizedBox(width: 6),
                 VStatusChip(
-                  label: '${(output.confidence * 100).round()}%',
-                  color: VColors.saffron,
+                  label: txtConfidence(primary.confidence),
+                  color: primary.isOffline ? VColors.textFaint : VColors.saffron,
                 ),
-                if (output.tier.isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: VStatusChip(
-                      label: output.tier,
-                      color: VColors.cobalt,
-                    ),
+                VStatusChip(
+                  label: _tierLabel(primary.tier),
+                  color: _tierColor(primary.tier),
+                ),
+                if (output.translations.length > 1)
+                  VStatusChip(
+                    label: '${output.translations.length} outputs',
+                    color: VColors.iris,
                   ),
-                ],
               ],
             ),
           ],
@@ -593,7 +808,7 @@ class _OutputCard extends StatelessWidget {
       return GlassPanel(
         radius: 18,
         padding: EdgeInsets.zero,
-        onTap: onSpeak,
+        onTap: primary == null ? null : () => onSpeak(primary),
         child: content,
       );
     }
@@ -601,6 +816,110 @@ class _OutputCard extends StatelessWidget {
     return GradientOutline(
       radius: 22,
       child: Material(color: Colors.transparent, child: content),
+    );
+  }
+
+  static String txtConfidence(double value) =>
+      '${(value * 100).round()}% match';
+}
+
+class _TranslationBlock extends StatelessWidget {
+  final _Translation translation;
+  final bool newest;
+  final bool primary;
+  final String native;
+  final String english;
+  final double fontSize;
+  final VoidCallback onSpeak;
+
+  const _TranslationBlock({
+    required this.translation,
+    required this.newest,
+    required this.primary,
+    required this.native,
+    required this.english,
+    required this.fontSize,
+    required this.onSpeak,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final labelColor = primary ? VColors.aqua : VColors.textMuted;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 18,
+              height: 18,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: labelColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                native.isEmpty ? '?' : native.substring(0, 1),
+                style: VText.caption.copyWith(
+                  fontSize: 10,
+                  color: labelColor,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(width: 7),
+            Text(
+              english,
+              style: VText.micro.copyWith(
+                fontSize: 9.5,
+                color: labelColor,
+                letterSpacing: 0.7,
+              ),
+            ),
+            const Spacer(),
+            GestureDetector(
+              onTap: onSpeak,
+              behavior: HitTestBehavior.opaque,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Icon(
+                  Icons.volume_up_rounded,
+                  size: newest ? 18 : 16,
+                  color: primary ? VColors.aqua : VColors.textMuted,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        Text(
+          translation.isOffline
+              ? 'Translation unavailable offline — showing the original.'
+              : translation.text,
+          style: VText.headline.copyWith(
+            fontSize: translation.isOffline ? 12 : fontSize,
+            height: 1.32,
+            color: translation.isOffline
+                ? VColors.textFaint
+                : (primary ? VColors.text : VColors.textMuted),
+            fontStyle: translation.isOffline
+                ? FontStyle.italic
+                : FontStyle.normal,
+          ),
+        ),
+        if (translation.transliteration.isNotEmpty &&
+            translation.transliteration != translation.text) ...[
+          const SizedBox(height: 4),
+          Text(
+            translation.transliteration,
+            style: VText.caption.copyWith(
+              fontSize: newest ? 12 : 11,
+              color: VColors.aqua.withValues(alpha: primary ? 0.95 : 0.65),
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -678,10 +997,15 @@ class _LiveCard extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  final String targetNative;
+  final String targetSummary;
+  final int targetCount;
   final ValueChanged<String> onExample;
 
-  const _EmptyState({required this.targetNative, required this.onExample});
+  const _EmptyState({
+    required this.targetSummary,
+    required this.targetCount,
+    required this.onExample,
+  });
 
   static const _examples = [
     'I need water',
@@ -692,6 +1016,9 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final languageLine =
+        'Speak or type in any Indian language. VOXERA writes it back in '
+        '$targetSummary — with native script, pronunciation, and voice.';
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
@@ -715,6 +1042,36 @@ class _EmptyState extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: VColors.aqua.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: VColors.aqua.withValues(alpha: 0.25)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.translate_rounded,
+                    size: 12,
+                    color: VColors.aqua,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    targetCount > 1
+                        ? 'MULTILINGUAL · $targetCount OUTPUTS'
+                        : 'LIVE TRANSLATION',
+                    style: VText.micro.copyWith(
+                      fontSize: 9,
+                      color: VColors.aqua,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
             Text(
               'Everything you say lands here',
               textAlign: TextAlign.center,
@@ -722,8 +1079,7 @@ class _EmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Speak in any Indian language. VOXERA writes it back in $targetNative — '
-              'with pronunciation and voice. No menus, no switching apps.',
+              languageLine,
               textAlign: TextAlign.center,
               style: VText.caption.copyWith(fontSize: 12.5, height: 1.55),
             ),
@@ -794,12 +1150,14 @@ class _EmptyState extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _QuickChips extends StatelessWidget {
+  final VoidCallback onLanguages;
   final VoidCallback onAac;
   final VoidCallback onSign;
   final VoidCallback onRooms;
   final VoidCallback onTools;
 
   const _QuickChips({
+    required this.onLanguages,
     required this.onAac,
     required this.onSign,
     required this.onRooms,
@@ -809,6 +1167,7 @@ class _QuickChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chips = [
+      ('Languages', Icons.translate_rounded, onLanguages),
       ('AAC', Icons.grid_view_rounded, onAac),
       ('Sign', Icons.sign_language_rounded, onSign),
       ('Rooms', Icons.forum_rounded, onRooms),

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="/home/bezaleelpaul/Projects/voxera"
-BUNDLE_BIN="$ROOT_DIR/frontend/build/linux/x64/release/bundle/frontend"
+BUNDLE_BIN="$ROOT_DIR/frontend/build/linux/x64/release/bundle/voxera"
 
 # Start backend in background if port 8000 is not already listening
 if ! curl -sf http://127.0.0.1:8000/api/health >/dev/null 2>&1 && ! curl -sf http://127.0.0.1:8000/ >/dev/null 2>&1; then

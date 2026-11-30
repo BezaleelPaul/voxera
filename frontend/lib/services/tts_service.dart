@@ -57,7 +57,7 @@ class TtsService {
 
     if (kIsWeb || defaultTargetPlatform == TargetPlatform.linux) {
       final url =
-          '${AppConstants.apiBaseUrl}/api/v1/tts/speak?text=${Uri.encodeQueryComponent(cleaned)}&lang=${Uri.encodeQueryComponent(language)}';
+          '${AppConstants.resolveApiBaseUrl()}/api/v1/tts/speak?text=${Uri.encodeQueryComponent(cleaned)}&lang=${Uri.encodeQueryComponent(language)}';
       final played = await playBackendTtsUrl(url);
       if (played) return;
     }

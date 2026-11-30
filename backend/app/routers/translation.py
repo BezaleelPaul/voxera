@@ -4,7 +4,12 @@ import uuid
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from ..db.storage import VoxeraStorage
-from ..models.schemas import TranslationRequest, TranslationResponse
+from ..models.schemas import (
+    BatchTranslationRequest,
+    BatchTranslationResponse,
+    TranslationRequest,
+    TranslationResponse,
+)
 from ..services.translation import TranslationService
 from ..services.indic_lexicon import PAN_INDIAN_PHRASES, ROMAN_TRANSLITERATIONS
 
@@ -28,6 +33,23 @@ def translate_text(payload: TranslationRequest):
         source_lang=payload.source_language,
         target_lang=payload.target_language,
         target_dialect=payload.target_dialect,
+    )
+
+
+@router.post("/batch", response_model=BatchTranslationResponse)
+def translate_batch(payload: BatchTranslationRequest):
+    """Translate one utterance into many languages in a single round-trip."""
+    translations = TranslationService.translate_many(
+        text=payload.text,
+        source_lang=payload.source_language,
+        target_languages=payload.target_languages,
+        target_dialect=payload.target_dialect,
+    )
+    source = translations[0].source_language if translations else payload.source_language
+    return BatchTranslationResponse(
+        original_text=payload.text.strip(),
+        source_language=source,
+        translations=translations,
     )
 
 

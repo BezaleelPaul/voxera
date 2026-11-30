@@ -116,6 +116,7 @@ def test_websocket_invalid_room_and_invalid_json():
 def test_custom_local_llm_model_live_translation(monkeypatch):
     """Verify Tier 4 custom Ollama model (voxera-indic:custom / thinkingpods:custom) works end-to-end."""
     monkeypatch.setenv("VOXERA_ENABLE_LLM", "1")
+    monkeypatch.setenv("VOXERA_ENABLE_WEB_TRANSLATE", "0")
     monkeypatch.setenv("VOXERA_LLM_URL", "http://127.0.0.1:11434/v1/chat/completions")
     monkeypatch.setenv("VOXERA_LLM_MODEL", "voxera-indic:custom")
     monkeypatch.setenv("VOXERA_LLM_TIMEOUT", "35.0")
@@ -141,6 +142,7 @@ def test_custom_local_llm_model_live_translation(monkeypatch):
 def test_custom_model_fallback_to_thinkingpods(monkeypatch):
     """Verify fallback from unavailable primary model to thinkingpods:custom works."""
     monkeypatch.setenv("VOXERA_ENABLE_LLM", "1")
+    monkeypatch.setenv("VOXERA_ENABLE_WEB_TRANSLATE", "0")
     monkeypatch.setenv("VOXERA_LLM_URL", "http://127.0.0.1:11434/v1/chat/completions")
     monkeypatch.setenv("VOXERA_LLM_MODEL", "nonexistent-model:latest")
     monkeypatch.setenv("VOXERA_LLM_FALLBACK_MODEL", "thinkingpods:custom")

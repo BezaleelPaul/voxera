@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
+import 'speech_transcript.dart';
 
 Process? _recProcess;
 File? _recFile;
@@ -44,7 +45,7 @@ Future<bool> startLinuxMicRecording() async {
   }
 }
 
-Future<String?> stopLinuxMicRecordingAndTranscribe({
+Future<SpeechTranscript?> stopLinuxMicRecordingAndTranscribe({
   required String apiBaseUrl,
   required String languageCode,
 }) async {
@@ -74,12 +75,12 @@ Future<String?> stopLinuxMicRecordingAndTranscribe({
     );
     final req = http.MultipartRequest('POST', uri)
       ..files.add(await http.MultipartFile.fromPath('file', file.path));
-    final streamed = await req.send().timeout(const Duration(seconds: 15));
+    final streamed = await req.send().timeout(const Duration(seconds: 40));
     final body = await streamed.stream.bytesToString();
     if (streamed.statusCode == 200) {
       final decoded = jsonDecode(body) as Map<String, dynamic>;
-      final text = decoded['text']?.toString().trim() ?? '';
-      return text.isNotEmpty ? text : null;
+      final transcript = SpeechTranscript.fromJson(decoded);
+      return transcript.rawText.isNotEmpty ? transcript : null;
     }
   } catch (_) {
     return null;

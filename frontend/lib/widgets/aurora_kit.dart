@@ -779,6 +779,244 @@ Future<String?> showLanguagePicker(
   );
 }
 
+/// Multi-select language sheet used by the live multilingual deck.
+Future<List<String>?> showLanguageMultiPicker(
+  BuildContext context, {
+  required String title,
+  required List<MapEntry<String, String>> options,
+  required List<String> selected,
+  List<MapEntry<String, String>> presets = const [],
+}) {
+  final query = ValueNotifier<String>('');
+  final chosen = <String>{...selected};
+
+  return showModalBottomSheet<List<String>>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (context) {
+      return StatefulBuilder(
+        builder: (context, setSheetState) {
+          return Theme(
+            data: VoxeraDesign.darkTheme,
+            child: Container(
+              height: MediaQuery.of(context).size.height * 0.86,
+              decoration: const BoxDecoration(
+                color: VColors.deep,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+                border: Border(top: BorderSide(color: VColors.hairline)),
+              ),
+              child: Column(
+                children: [
+                  const SizedBox(height: 12),
+                  Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white24,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 18, 16, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(title, style: VText.title),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${chosen.length} selected · one tap translates to all',
+                                style: VText.caption.copyWith(fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: () => Navigator.pop(context),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            color: VColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (presets.isNotEmpty)
+                    SizedBox(
+                      height: 40,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        itemCount: presets.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (context, index) {
+                          final preset = presets[index];
+                          return GestureDetector(
+                            onTap: () => setSheetState(() {
+                              chosen
+                                ..clear()
+                                ..addAll(
+                                  preset.value
+                                      .split(',')
+                                      .map((e) => e.trim())
+                                      .where((e) => e.isNotEmpty),
+                                );
+                            }),
+                            child: Container(
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 13,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.05),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: VColors.hairline),
+                              ),
+                              child: Text(
+                                preset.key,
+                                style: VText.caption.copyWith(
+                                  fontSize: 11,
+                                  color: VColors.text,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+                    child: TextField(
+                      onChanged: (v) => query.value = v,
+                      style: VText.body,
+                      decoration: const InputDecoration(
+                        hintText: 'Search 22 languages...',
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          color: VColors.textMuted,
+                          size: 20,
+                        ),
+                        contentPadding: EdgeInsets.symmetric(vertical: 12),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: ValueListenableBuilder<String>(
+                      valueListenable: query,
+                      builder: (context, q, _) {
+                        final filtered = options
+                            .where(
+                              (e) =>
+                                  q.isEmpty ||
+                                  e.value.toLowerCase().contains(
+                                    q.toLowerCase(),
+                                  ) ||
+                                  e.key.toLowerCase().contains(
+                                    q.toLowerCase(),
+                                  ),
+                            )
+                            .toList();
+                        return ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) {
+                            final entry = filtered[index];
+                            final isSelected = chosen.contains(entry.key);
+                            return ListTile(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              tileColor: isSelected
+                                  ? VColors.iris.withValues(alpha: 0.16)
+                                  : Colors.transparent,
+                              title: Text(entry.value, style: VText.body),
+                              subtitle: Text(
+                                entry.key.toUpperCase(),
+                                style: VText.micro,
+                              ),
+                              trailing: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                width: 24,
+                                height: 24,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: isSelected
+                                      ? VColors.aqua
+                                      : Colors.transparent,
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? VColors.aqua
+                                        : Colors.white.withValues(alpha: 0.25),
+                                    width: 1.4,
+                                  ),
+                                ),
+                                child: isSelected
+                                    ? const Icon(
+                                        Icons.check_rounded,
+                                        size: 16,
+                                        color: VColors.void_,
+                                      )
+                                    : null,
+                              ),
+                              onTap: () => setSheetState(() {
+                                if (isSelected) {
+                                  if (chosen.length > 1) chosen.remove(entry.key);
+                                } else {
+                                  chosen.add(entry.key);
+                                }
+                              }),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                  Container(
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      12,
+                      20,
+                      18 + MediaQuery.of(context).padding.bottom,
+                    ),
+                    decoration: const BoxDecoration(
+                      border: Border(top: BorderSide(color: VColors.hairline)),
+                    ),
+                    child: Row(
+                      children: [
+                        TextButton(
+                          onPressed: () => setSheetState(() {
+                            chosen
+                              ..clear()
+                              ..addAll(selected.isEmpty ? ['en'] : selected);
+                          }),
+                          child: Text('Reset', style: VText.caption),
+                        ),
+                        const Spacer(),
+                        GlowButton(
+                          label: 'Translate to ${chosen.length}',
+                          icon: Icons.translate_rounded,
+                          expand: false,
+                          onPressed: () => Navigator.pop(
+                            context,
+                            chosen.toList(growable: false),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+}
+
 /// Speaker/listen affordance used on result cards.
 class SpeakButton extends StatelessWidget {
   final VoidCallback onTap;

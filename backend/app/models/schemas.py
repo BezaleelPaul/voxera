@@ -98,6 +98,21 @@ class TranslationResponse(BaseModel):
     translation_tier: str = "phrase_matrix"
     mapped_aac_symbols: List[str] = []
     sign_language_match: Optional[str] = None
+    # Accent/slang normalisation: what the engine understood and how sure it is.
+    normalized_text: str = ""
+    matched_intent: Optional[str] = None
+    match_score: float = 0.0
+
+class BatchTranslationRequest(BaseModel):
+    text: str
+    source_language: str = "auto"
+    target_languages: List[str]
+    target_dialect: Optional[str] = None
+
+class BatchTranslationResponse(BaseModel):
+    original_text: str
+    source_language: str
+    translations: List[TranslationResponse]
 
 class ISLPhrase(BaseModel):
     id: str

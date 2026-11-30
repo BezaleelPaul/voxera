@@ -1,13 +1,17 @@
+import math
 import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
 from typing import Dict, Tuple
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
+
+from ..services.speech_matcher import SpeechMatcher
 
 router = APIRouter(prefix="/api/v1/tts", tags=["Text-to-Speech"])
 _AUDIO_CACHE: "OrderedDict[Tuple[str, str], bytes]" = OrderedDict()
@@ -60,14 +64,45 @@ _ESPEAK_LANG_MAP = {
 
 _MMS_CACHE: Dict[str, Tuple[object, object]] = {}
 _WHISPER_MODEL = None
+_WHISPER_LOCK = threading.Lock()
 
 
 def _get_whisper_model():
     global _WHISPER_MODEL
     if _WHISPER_MODEL is None:
         from faster_whisper import WhisperModel
-        _WHISPER_MODEL = WhisperModel("tiny", device="cpu", compute_type="int8")
+        # `small` is noticeably better than `base`/`tiny` on Indian accents and
+        # code-switched speech.  Fall back to `base` if the machine is tight.
+        model_name = os.environ.get("VOXERA_WHISPER_MODEL", "small")
+        try:
+            _WHISPER_MODEL = WhisperModel(
+                model_name,
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=max(1, min(4, os.cpu_count() or 2)),
+            )
+        except Exception:
+            _WHISPER_MODEL = WhisperModel(
+                "base",
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=max(1, min(4, os.cpu_count() or 2)),
+            )
     return _WHISPER_MODEL
+
+
+def warmup_whisper() -> None:
+    """Preload the ASR model in the background so the first tap is fast."""
+    try:
+        _get_whisper_model()
+    except Exception:
+        pass
+
+
+_SUPPORTED_STT_LANGS = {
+    "en", "kn", "hi", "ta", "te", "ml", "mr", "bn", "gu", "pa", "ur", "ne",
+    "as", "or", "sa", "sd",
+}
 
 
 @router.post("/transcribe")
@@ -75,7 +110,7 @@ async def transcribe_audio(
     file: UploadFile = File(...),
     lang: str = Query("auto", description="ISO language hint or 'auto' for automatic detection"),
 ):
-    """Transcribe recorded WAV/audio using local faster-whisper."""
+    """Transcribe recorded WAV/audio and normalise accents/slang to an intent."""
     data = await file.read()
     if not data or len(data) < 100:
         raise HTTPException(status_code=400, detail="Audio file is empty")
@@ -87,11 +122,61 @@ async def transcribe_audio(
     try:
         model = _get_whisper_model()
         lang_hint = lang.lower().split("-")[0].split("_")[0]
-        if lang_hint == "auto" or lang_hint not in {"en", "kn", "hi", "ta", "te", "ml", "mr", "bn", "gu", "pa", "ur", "ne", "as", "or", "sa", "sd"}:
+        if lang_hint == "auto" or lang_hint not in _SUPPORTED_STT_LANGS:
             lang_hint = None
-        segments, info = model.transcribe(tmp_path, language=lang_hint, vad_filter=True)
-        text = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
-        return {"text": text, "language": getattr(info, "language", lang_hint or "en")}
+
+        # faster-whisper is not thread-safe; serialise access to the model.
+        with _WHISPER_LOCK:
+            segments, info = model.transcribe(
+                tmp_path,
+                language=lang_hint,
+                vad_filter=True,
+                beam_size=5,
+                temperature=0.0,
+                condition_on_previous_text=False,
+                # Reject near-silent / background-only audio instead of
+                # returning a hallucinated sentence.
+                no_speech_threshold=0.6,
+                language_detection_threshold=0.5,
+            )
+            segment_list = list(segments)
+
+        text = " ".join(
+            seg.text.strip() for seg in segment_list if seg.text.strip()
+        ).strip()
+        detected = getattr(info, "language", None) or lang_hint or "en"
+
+        probabilities = [
+            math.exp(seg.avg_logprob)
+            for seg in segment_list
+            if getattr(seg, "avg_logprob", None) is not None
+        ]
+        confidence = (
+            round(sum(probabilities) / len(probabilities), 3)
+            if probabilities
+            else 0.0
+        )
+
+        match = SpeechMatcher.match(text, detected)
+        alternatives = [
+            {
+                "text": item.phrase,
+                "intent": item.canonical_key,
+                "score": item.score,
+            }
+            for item in match.matches[1:4]
+            if item.canonical_key
+        ]
+        return {
+            "text": text,
+            "raw_text": text,
+            "normalized_text": match.normalized_text if match.confident else text,
+            "language": detected,
+            "canonical_key": match.canonical_key if match.confident else None,
+            "match_score": round(match.score, 3) if match.confident else 0.0,
+            "confidence": confidence,
+            "alternatives": alternatives,
+        }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Transcription failed: {exc}")
     finally:
@@ -122,6 +207,14 @@ _GOOGLE_TTS_LANGS = {
     "ur": "ur",
     "ne": "ne",
     "sd": "sd",
+    # Closest supported neural voice for languages Google TTS omits.
+    "ks": "ur",
+    "doi": "hi",
+    "kok": "mr",
+    "mai": "hi",
+    "brx": "hi",
+    "mni": "bn",
+    "sat": "or",
 }
 
 

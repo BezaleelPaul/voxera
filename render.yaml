@@ -1,0 +1,28 @@
+# Render Blueprint — deploys the VOXERA backend as a free web service.
+#
+# One-click deploy: create a Render account, click "New +" → "Blueprint",
+# connect this GitHub repo, and Render provisions everything below.
+# The service is named `voxera-backend`, so it will be reachable at
+# https://voxera-backend.onrender.com (adjust the frontend build define
+# if you change the name).
+services:
+  - type: web
+    name: voxera-backend
+    runtime: docker
+    rootDir: backend
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      # Neural translation uses Google + MyMemory over HTTPS — no local model.
+      - key: VOXERA_ENABLE_WEB_TRANSLATE
+        value: "1"
+      - key: VOXERA_WEB_TIMEOUT
+        value: "6.0"
+      # Local LLM bridge is optional and disabled in the cloud demo.
+      - key: VOXERA_ENABLE_LLM
+        value: "0"
+      # Stateless demo database (re-seeds demo rooms on every boot).
+      - key: VOXERA_DB_PATH
+        value: ":memory:"
+      - key: VOXERA_WHISPER_MODEL
+        value: base

@@ -159,6 +159,10 @@ def _seed_demo_rooms() -> None:
 async def lifespan(app: FastAPI):
     _seed_demo_rooms()
     print(f"VOXERA Engine ready. Loaded {len(engine_instance.rooms)} active multimodal rooms.")
+    # Preload the local ASR model on a background thread so the first mic tap
+    # transcribes in ~1s instead of ~15s while the checkpoint downloads/loads.
+    import threading
+    threading.Thread(target=tts.warmup_whisper, daemon=True).start()
     yield
 
 

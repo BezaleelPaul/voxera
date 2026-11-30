@@ -50,6 +50,11 @@ class ProfileNotifier extends Notifier<CommunicationProfile> {
     updateProfile(state.copyWith(preferredDialect: dialect));
   }
 
+  void setOutputLanguages(List<String> languages) {
+    if (languages.isEmpty) return;
+    updateProfile(state.copyWith(outputLanguages: List<String>.from(languages)));
+  }
+
   void setInputMethod(String method) {
     updateProfile(state.copyWith(inputMethod: method));
   }
