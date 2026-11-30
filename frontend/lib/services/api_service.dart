@@ -146,7 +146,7 @@ class ApiService {
               'target_dialect': targetDialect,
           }),
         )
-        .timeout(const Duration(seconds: 30));
+        .timeout(const Duration(seconds: 8));
     if (response.statusCode == 200) {
       return jsonDecode(response.body);
     }

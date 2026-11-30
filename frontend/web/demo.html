@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VOXERA · Live Demo</title>
+<meta name="description" content="VOXERA demo: English to Kannada, Hindi, Tamil and Telugu with native script, pronunciation and voice." />
+<style>
+  :root{
+    --bg:#070b16; --panel:#0e1526; --panel2:#131d33; --line:#22304d;
+    --text:#eaf0ff; --muted:#93a3c4; --iris:#7c6cff; --aqua:#38e0d8;
+    --saffron:#ffb347; --green:#4ade80;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    background:radial-gradient(1100px 600px at 85% -10%,#1c2a52 0,transparent 60%),
+               radial-gradient(900px 500px at -10% 20%,#241a44 0,transparent 55%),var(--bg);
+    color:var(--text); min-height:100vh;
+  }
+  .wrap{max-width:980px;margin:0 auto;padding:34px 20px 60px}
+  header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .logo{font-weight:800;letter-spacing:6px;font-size:20px;
+    background:linear-gradient(90deg,var(--aqua),var(--iris) 60%,var(--saffron));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .tag{color:var(--muted);font-size:13px}
+  .badge{margin-left:auto;font-size:11px;letter-spacing:1px;text-transform:uppercase;
+    color:var(--aqua);border:1px solid #2a4a5a;background:#0d2028;padding:6px 12px;border-radius:999px}
+  .hero{margin:28px 0 18px}
+  h1{font-size:clamp(24px,4vw,38px);margin:0 0 8px;line-height:1.15}
+  h1 span{background:linear-gradient(90deg,var(--aqua),var(--iris));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{color:var(--muted);font-size:14.5px;line-height:1.6;max-width:640px}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:22px 0 14px}
+  .tab{cursor:pointer;border:1px solid var(--line);background:var(--panel);
+    color:var(--muted);padding:9px 14px;border-radius:999px;font-size:12.5px;transition:.18s}
+  .tab:hover{color:var(--text);border-color:#33507a}
+  .tab.on{background:linear-gradient(90deg,#123a44,#1a2350);color:#dff7ff;border-color:#2f6b86}
+  .heard{display:flex;gap:12px;align-items:center;background:linear-gradient(180deg,var(--panel2),var(--panel));
+    border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-bottom:16px}
+  .mic{width:40px;height:40px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;
+    background:linear-gradient(135deg,var(--aqua),var(--iris));color:#04121a;font-size:18px}
+  .heard .label{font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}
+  .heard .text{font-size:18px;font-weight:600;margin-top:2px}
+  .heard .intent{font-size:11.5px;color:var(--green);margin-top:3px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+  .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
+    border-radius:16px;padding:16px 16px 12px;position:relative;overflow:hidden}
+  .card:before{content:"";position:absolute;inset:0 0 auto 0;height:2px;
+    background:linear-gradient(90deg,var(--aqua),var(--iris),var(--saffron))}
+  .lang{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+  .native{font-size:23px;line-height:1.4;margin:12px 0 6px;font-weight:600}
+  .roman{color:var(--aqua);font-size:13px;font-style:italic;margin-bottom:12px}
+  .foot{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding-top:10px}
+  .tier{font-size:10px;letter-spacing:.8px;text-transform:uppercase;color:var(--muted)}
+  .speak{margin-left:auto;border:1px solid #2a4a5a;background:#0d2028;color:var(--aqua);
+    border-radius:999px;padding:6px 12px;font-size:11.5px;cursor:pointer}
+  .speak:hover{background:#123039}
+  .note{margin-top:22px;color:var(--muted);font-size:12.5px;line-height:1.6;
+    border-left:2px solid var(--iris);padding-left:12px}
+  a{color:var(--aqua)}
+  footer{margin-top:30px;color:#66759a;font-size:11.5px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">VOXERA</div>
+    <div class="tag">Every voice. Every language.</div>
+    <div class="badge">Live demo · no backend required</div>
+  </header>
+
+  <section class="hero">
+    <h1>Say it once. <span>Read it in four languages.</span></h1>
+    <p class="sub">This page demonstrates VOXERA's multilingual output with real native script and
+      pronunciation. Tap a phrase — it works instantly, even if the translation server is asleep.</p>
+  </section>
+
+  <div class="tabs" id="tabs"></div>
+
+  <div class="heard">
+    <div class="mic">🎙️</div>
+    <div>
+      <div class="label">Heard / typed in English</div>
+      <div class="text" id="heardText">I need water</div>
+      <div class="intent" id="intent">✓ understood · intent: need_water · 99% match</div>
+    </div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <p class="note"><strong>Demo notes.</strong> Translations, romanization and the intent match are
+    bundled with the app, so this page is a fully working showcase without any server. The full
+    product adds live speech recognition, dialect adaptation, sign language and 22 scheduled
+    Indian languages. <a href="./">Open the full app →</a></p>
+
+  <footer>VOXERA · English → ಕನ್ನಡ · हिन्दी · தமிழ் · తెలుగు</footer>
+</div>
+
+<script>
+const PHRASES = [
+  {
+    key:'need_water', en:'I need water', intent:'need_water',
+    out:{
+      kn:{name:'Kannada · ಕನ್ನಡ', native:'ನನಗೆ ನೀರು ಬೇಕು', roman:'Nanage neeru beku'},
+      hi:{name:'Hindi · हिन्दी', native:'मुझे पानी चाहिए', roman:'Mujhe paani chahiye'},
+      ta:{name:'Tamil · தமிழ்', native:'எனக்கு தண்ணீர் வேண்டும்', roman:'Enakku thanneer vendum'},
+      te:{name:'Telugu · తెలుగు', native:'నాకు నీళ్లు కావాలి', roman:'Naaku neellu kaavali'}
+    }
+  },
+  {
+    key:'how_are_you', en:'How are you?', intent:'how_are_you',
+    out:{
+      kn:{name:'Kannada · ಕನ್ನಡ', native:'ನೀವು ಹೇಗಿದ್ದೀರಿ?', roman:'Neevu hegiddiri?'},
+      hi:{name:'Hindi · हिन्दी', native:'आप कैसे हैं?', roman:'Aap kaise hain?'},
+      ta:{name:'Tamil · தமிழ்', native:'நீங்கள் எப்படி இருக்கிறீர்கள்?', roman:'Neengal eppadi irukkirirgal?'},
+      te:{name:'Telugu · తెలుగు', native:'మీరు ఎలా ఉన్నారు?', roman:'Meeru elaa unnaaru?'}
+    }
+  },
+  {
+    key:'doctor', en:'Please call a doctor', intent:'doctor',
+    out:{
+      kn:{name:'Kannada · ಕನ್ನಡ', native:'ದಯವಿಟ್ಟು ವೈದ್ಯರನ್ನು ಕರೆಯಿರಿ', roman:'Dayavittu vaidyarannu kareyiri'},
+      hi:{name:'Hindi · हिन्दी', native:'कृपया डॉक्टर को बुलाइए', roman:'Kripaya doctor ko bulaiye'},
+      ta:{name:'Tamil · தமிழ்', native:'தயவுசெய்து மருத்துவரை அழைக்கவும்', roman:'Thayavuseydhu maruthuvarai azhaikkavum'},
+      te:{name:'Telugu · తెలుగు', native:'దయచేసి డాక్టర్‌ను పిలవండి', roman:'Dayachesi doctor-nu pilavandi'}
+    }
+  },
+  {
+    key:'hospital', en:'Where is the hospital?', intent:'hospital',
+    out:{
+      kn:{name:'Kannada · ಕನ್ನಡ', native:'ಆಸ್ಪತ್ರೆ ಎಲ್ಲಿದೆ?', roman:'Aspatre ellide?'},
+      hi:{name:'Hindi · हिन्दी', native:'अस्पताल कहाँ है?', roman:'Aspatal kahan hai?'},
+      ta:{name:'Tamil · தமிழ்', native:'மருத்துவமனை எங்கே உள்ளது?', roman:'Maruthuvamanai enge ulladhu?'},
+      te:{name:'Telugu · తెలుగు', native:'ఆసుపత్రి ఎక్కడ ఉంది?', roman:'Aasupatri ekkada undi?'}
+    }
+  },
+  {
+    key:'how_much', en:'How much does this cost?', intent:'how_much',
+    out:{
+      kn:{name:'Kannada · ಕನ್ನಡ', native:'ಇದಕ್ಕೆ ಎಷ್ಟು?', roman:'Idakke eshtu?'},
+      hi:{name:'Hindi · हिन्दी', native:'यह कितने का है?', roman:'Yeh kitne ka hai?'},
+      ta:{name:'Tamil · தமிழ்', native:'இதற்கு எவ்வளவு?', roman:'Idharku evvalavu?'},
+      te:{name:'Telugu · తెలుగు', native:'దీనికి ఎంత?', roman:'Deeniki entha?'}
+    }
+  },
+  {
+    key:'thank_you', en:'Thank you', intent:'thank_you',
+    out:{
+      kn:{name:'Kannada · ಕನ್ನಡ', native:'ಧನ್ಯವಾದಗಳು', roman:'Dhanyavadagalu'},
+      hi:{name:'Hindi · हिन्दी', native:'धन्यवाद', roman:'Dhanyavaad'},
+      ta:{name:'Tamil · தமிழ்', native:'நன்றி', roman:'Nandri'},
+      te:{name:'Telugu · తెలుగు', native:'ధన్యవాదాలు', roman:'Dhanyavadalu'}
+    }
+  }
+];
+
+const tabs = document.getElementById('tabs');
+const grid = document.getElementById('grid');
+const heardText = document.getElementById('heardText');
+const intent = document.getElementById('intent');
+
+function langCode(name){
+  if(name.startsWith('Kannada')) return 'kn';
+  if(name.startsWith('Hindi')) return 'hi';
+  if(name.startsWith('Tamil')) return 'ta';
+  if(name.startsWith('Telugu')) return 'te';
+  return 'en';
+}
+
+function speak(text, label){
+  try{
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = {Kannada:'kn-IN',Hindi:'hi-IN',Tamil:'ta-IN',Telugu:'te-IN'}[label] || 'en-IN';
+    u.rate = 0.9;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  }catch(_) { alert('Speech is not available in this browser.'); }
+}
+
+function render(idx){
+  const p = PHRASES[idx];
+  heardText.textContent = p.en;
+  intent.textContent = `✓ understood · intent: ${p.intent} · 99% match`;
+  grid.innerHTML = '';
+  Object.entries(p.out).forEach(([code, t]) => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="lang"><span class="dot"></span>${t.name}</div>
+      <div class="native"></div>
+      <div class="roman"></div>
+      <div class="foot">
+        <span class="tier">Native + pronunciation</span>
+        <button class="speak">🔊 Speak</button>
+      </div>`;
+    card.querySelector('.native').textContent = t.native;
+    card.querySelector('.roman').textContent = t.roman;
+    card.querySelector('.speak').addEventListener('click', () => speak(t.native, t.name.split(' ')[0]));
+    grid.appendChild(card);
+  });
+  [...tabs.children].forEach((el,i)=>el.classList.toggle('on', i===idx));
+}
+
+PHRASES.forEach((p,i)=>{
+  const b = document.createElement('button');
+  b.className = 'tab';
+  b.textContent = p.en;
+  b.addEventListener('click', ()=>render(i));
+  tabs.appendChild(b);
+});
+
+render(0);
+</script>
+</body>
+</html>

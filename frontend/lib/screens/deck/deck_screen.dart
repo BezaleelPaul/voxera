@@ -7,6 +7,7 @@ import '../../core/design/voxera_design.dart';
 import '../../models/room_state.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/room_provider.dart';
+import '../../services/demo_translator.dart';
 import '../../services/speech_service.dart';
 import '../../widgets/aurora_kit.dart';
 
@@ -32,6 +33,8 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
   bool _listening = false;
   bool _busy = false;
   bool _autoSpeak = true;
+  bool _demoMode = false;
+  bool _demoNoticeShown = false;
   String _partial = '';
   late List<String> _targets;
 
@@ -139,16 +142,26 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
       _partial = '';
     });
 
+    Map<String, dynamic> res;
+    var demo = false;
     try {
-      final res = await ref
+      res = await ref
           .read(apiServiceProvider)
           .translateBatch(
             text: text,
             sourceLang: 'auto',
             targetLanguages: _targets,
           );
-      if (!mounted) return;
+    } catch (_) {
+      // The hosted backend can be cold, sleeping, or unreachable. Fall back to
+      // the bundled demo lexicon so the live site always demonstrates real
+      // multilingual output instead of showing an error.
+      res = DemoTranslator.translate(text: text, targetLanguages: _targets);
+      demo = true;
+    }
+    if (!mounted) return;
 
+    try {
       final rawTranslations = (res['translations'] as List<dynamic>? ?? [])
           .whereType<Map<String, dynamic>>()
           .toList();
@@ -166,6 +179,7 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
 
       setState(() {
         _busy = false;
+        if (demo) _demoMode = true;
         _outputs.insert(
           0,
           _Output(
@@ -177,6 +191,17 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
           ),
         );
       });
+
+      if (demo && !_demoNoticeShown) {
+        _demoNoticeShown = true;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Demo mode — live backend is offline, showing bundled translations.',
+            ),
+          ),
+        );
+      }
 
       if (_autoSpeak && translations.isNotEmpty) {
         final primary = translations.first;
@@ -298,6 +323,7 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
             target: _targetEnglishSummary,
             onClear: _outputs.isEmpty ? null : () => setState(_outputs.clear),
           ),
+          if (_demoMode) const _DemoBanner(),
           Expanded(
             child: _outputs.isEmpty && !_listening && _partial.isEmpty
                 ? _EmptyState(
@@ -988,6 +1014,38 @@ class _LiveCard extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DemoBanner extends StatelessWidget {
+  const _DemoBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: VColors.saffron.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: VColors.saffron.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.science_rounded, size: 15, color: VColors.saffron),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Demo mode · bundled translations (live backend unavailable)',
+              style: VText.caption.copyWith(
+                fontSize: 11,
+                color: VColors.saffron,
+              ),
             ),
           ),
         ],
