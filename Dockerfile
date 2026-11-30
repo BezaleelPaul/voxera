@@ -18,7 +18,8 @@ RUN flutter pub get
 COPY frontend/ ./
 RUN flutter build web --release \
     --dart-define=VOXERA_API_URL= \
-    --dart-define=VOXERA_WS_URL=
+    --dart-define=VOXERA_WS_URL= \
+    --dart-define=VOXERA_DEMO_MODE=true
 
 # Run the API and serve the compiled Flutter application from the same origin.
 FROM python:3.12-slim AS runtime
