@@ -10,6 +10,7 @@ RUN curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/st
     -o /tmp/flutter.tar.xz \
     && tar -xf /tmp/flutter.tar.xz -C /opt \
     && rm /tmp/flutter.tar.xz
+RUN git config --global --add safe.directory /opt/flutter
 ENV PATH="/opt/flutter/bin:/opt/flutter/bin/cache/dart-sdk/bin:${PATH}"
 RUN flutter config --enable-web && flutter --version
 WORKDIR /workspace/frontend
