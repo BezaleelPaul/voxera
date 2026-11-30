@@ -1,0 +1,50 @@
+name: VOXERA Round 2 checks
+
+on:
+  push:
+    branches:
+      - main
+      - scaler-flow/round-2-submission
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+      - name: Run backend tests
+        working-directory: backend
+        run: pytest -q
+
+  flutter-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Resolve Flutter packages
+        working-directory: frontend
+        run: flutter pub get
+      - name: Analyze Flutter code
+        working-directory: frontend
+        run: flutter analyze
+      - name: Run Flutter tests
+        working-directory: frontend
+        run: flutter test
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build judge-ready image
+        run: docker build -t voxera:round-2 .
