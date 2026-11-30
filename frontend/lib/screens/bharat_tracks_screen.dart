@@ -144,7 +144,7 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
       return;
     }
 
-    final available = await _speech.initialize();
+    final available = await _speech.initialize(onError: _handleMicError);
     if (!available) {
       if (mounted) {
         setState(() {
@@ -169,6 +169,7 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
             _micNotice = null;
           });
         },
+        onError: _handleMicError,
       );
       if (mounted) setState(() => _isListening = _speech.isListening);
     } catch (_) {
@@ -180,6 +181,15 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
         });
       }
     }
+  }
+
+  void _handleMicError(String message) {
+    if (!mounted) return;
+    setState(() {
+      _isListening = false;
+      _micNotice =
+          'Microphone error: $message. You can still edit the sample transcript below and tap Run.';
+    });
   }
 
   Future<void> _speakTranslation() async {
@@ -393,6 +403,12 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
                   ),
                 ],
               ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Microphone is optional. The sample transcript below is ready — edit it and tap Run.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11, color: AppTheme.inkMuted),
             ),
             const SizedBox(height: 10),
             TextField(

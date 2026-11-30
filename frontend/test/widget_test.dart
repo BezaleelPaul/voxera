@@ -266,6 +266,31 @@ void main() {
     expect(find.text('Run Wispr Voice Flow & Extract Action'), findsOneWidget);
   });
 
+  testWidgets('BharatTracksScreen explains the typed fallback and sample', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+        child: const MaterialApp(home: BharatTracksScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Microphone is optional'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('sample transcript below'), findsOneWidget);
+    expect(
+      find.text('Run Wispr Voice Flow & Extract Action'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('SignLanguageScreen renders ISL dictionary header and search', (
     WidgetTester tester,
   ) async {

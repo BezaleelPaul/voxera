@@ -15,6 +15,7 @@ class SpeechRecognitionService {
   String _activeLang = 'en';
   SpeechResultCallback? _linuxCallback;
   SpeechTranscript? _lastTranscript;
+  void Function(String message)? _onError;
 
   SpeechTranscript? get lastTranscript => _lastTranscript;
 
@@ -51,10 +52,14 @@ class SpeechRecognitionService {
   bool get isListening => _isListening;
   bool get isAvailable => _isAvailable;
 
-  Future<bool> initialize() async {
+  Future<bool> initialize({void Function(String message)? onError}) async {
+    _onError = onError;
     try {
       _isAvailable = await _speech.initialize(
-        onError: (val) => _isListening = false,
+        onError: (val) {
+          _isListening = false;
+          _onError?.call(val.errorMsg);
+        },
         onStatus: (val) {
           if (val == 'done' || val == 'notListening') {
             _isListening = false;
@@ -71,9 +76,11 @@ class SpeechRecognitionService {
   Future<void> startListening({
     required String languageCode,
     required SpeechResultCallback onResult,
+    void Function(String message)? onError,
   }) async {
     _activeLang = languageCode;
     _lastTranscript = null;
+    _onError = onError;
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.linux) {
       final started = await startLinuxMicRecording();
       if (started) {
