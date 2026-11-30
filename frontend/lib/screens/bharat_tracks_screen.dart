@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 import '../core/theme/app_theme.dart';
 import '../providers/profile_provider.dart';
 import '../providers/room_provider.dart';
+import '../services/speech_service.dart';
 
 class BharatTracksScreen extends ConsumerStatefulWidget {
   const BharatTracksScreen({super.key});
@@ -13,9 +15,12 @@ class BharatTracksScreen extends ConsumerStatefulWidget {
 
 class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
   final TextEditingController _voiceCtrl = TextEditingController();
+  final SpeechRecognitionService _speech = SpeechRecognitionService();
+  final FlutterTts _tts = FlutterTts();
   List<Map<String, dynamic>> _tracks = _fallbackTracks;
   int _selectedIdx = 0;
   bool _isProcessing = false;
+  bool _isListening = false;
   Map<String, dynamic>? _result;
 
   static final List<Map<String, dynamic>> _fallbackTracks = [
@@ -90,6 +95,8 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
 
   @override
   void dispose() {
+    _speech.stopListening();
+    _tts.stop();
     _voiceCtrl.dispose();
     super.dispose();
   }
@@ -115,6 +122,64 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
       AppTheme.trackAccess,
     ];
     return palette[idx % palette.length];
+  }
+
+  Future<void> _toggleListening() async {
+    if (_isListening) {
+      await _speech.stopListening();
+      if (mounted) setState(() => _isListening = false);
+      return;
+    }
+
+    final available = await _speech.initialize();
+    if (!available) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Speech recognition is unavailable in this browser. You can still edit or type the transcript below.')),
+        );
+      }
+      return;
+    }
+
+    try {
+      final language = (_tracks[_selectedIdx]['source_language'] ?? 'kn').toString();
+      await _speech.startListening(
+        languageCode: language,
+        onResult: (words, isFinal) {
+          if (!mounted) return;
+          setState(() {
+            _voiceCtrl.text = words;
+            _voiceCtrl.selection = TextSelection.collapsed(offset: words.length);
+            _isListening = !isFinal && _speech.isListening;
+          });
+        },
+      );
+      if (mounted) setState(() => _isListening = _speech.isListening);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isListening = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not start the microphone. Check browser microphone permission.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _speakTranslation() async {
+    final translation = _result?['translation'] as Map<String, dynamic>?;
+    final text = translation?['translated_text']?.toString().trim() ?? '';
+    if (text.isEmpty) return;
+    final language = ref.read(profileProvider).preferredLanguage;
+    try {
+      await _tts.setLanguage('${language}-IN');
+      await _tts.speak(text);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Speech playback is unavailable on this device.')),
+        );
+      }
+    }
   }
 
   Future<void> _processVoice() async {
@@ -272,12 +337,35 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
             ),
             const SizedBox(height: 12),
 
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: _isProcessing ? null : _toggleListening,
+                    icon: Icon(_isListening ? Icons.stop_circle_outlined : Icons.mic),
+                    label: Text(_isListening ? 'Stop listening' : 'Speak naturally'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _isListening ? Colors.red.shade700 : AppTheme.primaryTeal,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ),
+                if (_isListening) ...[
+                  const SizedBox(width: 10),
+                  const Semantics(
+                    liveRegion: true,
+                    child: Text('Listening…', style: TextStyle(fontWeight: FontWeight.w600)),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 10),
             TextField(
               controller: _voiceCtrl,
               maxLines: 3,
               decoration: const InputDecoration(
-                labelText: 'Spoken Voice Transcript (with fillers & code-switching)',
-                hintText: 'Speak or enter natural Hinglish / Kanglish / Tamil...',
+                labelText: 'Recognized speech · edit before processing',
+                hintText: 'Speak or type naturally in your language...',
               ),
             ),
             const SizedBox(height: 12),
@@ -335,6 +423,14 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
             Text(
               translation['translated_text']?.toString() ?? '',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: (translation['translated_text']?.toString().isNotEmpty ?? false)
+                  ? _speakTranslation
+                  : null,
+              icon: const Icon(Icons.volume_up),
+              label: const Text('Play translated response'),
             ),
             if ((translation['transliteration'] ?? '').toString().isNotEmpty) ...[
               const SizedBox(height: 4),
