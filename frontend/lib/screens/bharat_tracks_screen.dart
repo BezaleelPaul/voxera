@@ -442,10 +442,25 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
             const Divider(height: 20),
             const Text('Structured Bharat Action:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
             const SizedBox(height: 6),
-            ...outcome.entries.map((e) => Padding(
+            ...outcome.entries.where((e) => e.key != 'disclaimer').map((e) => Padding(
               padding: const EdgeInsets.only(bottom: 3),
               child: Text('• ${e.key}: ${e.value}', style: const TextStyle(fontSize: 13)),
             )),
+            if ((outcome['disclaimer'] ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  outcome['disclaimer'].toString(),
+                  style: const TextStyle(fontSize: 11, color: AppTheme.inkMuted),
+                ),
+              ),
+            ],
           ],
         ),
       ),
