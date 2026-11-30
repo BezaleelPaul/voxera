@@ -8,6 +8,7 @@ import time
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from .routers import rooms, translation, sign_language, websockets, dialects, voice_flow, tts
 from .models.schemas import CommunicationProfile, IncomingMessage, Modality, OutputModality
 from .services.engine import engine_instance
@@ -206,15 +207,20 @@ _WEB_BUILD_DIR = os.path.join(
     "frontend", "build", "web",
 )
 if os.path.isdir(_WEB_BUILD_DIR):
-    app.mount("/app", StaticFiles(directory=_WEB_BUILD_DIR, html=True), name="voxera_web")
+    app.mount("/app", StaticFiles(directory=_WEB_BUILD_DIR, html=True), name="voxera_web_alias")
+    app.mount("/", StaticFiles(directory=_WEB_BUILD_DIR, html=True), name="voxera_web")
 
 @app.get("/")
 def read_root():
+    index_file = os.path.join(_WEB_BUILD_DIR, "index.html")
+    if os.path.isfile(index_file):
+        return FileResponse(index_file)
     return {
         "app": "VOXERA",
         "tagline": "Every voice. Every language. Every way of communicating.",
         "status": "online",
-        "version": "2.0.0"
+        "version": "2.0.0",
+        "hint": "Build the Flutter web client to serve the main application at this address."
     }
 
 @app.get("/health")
