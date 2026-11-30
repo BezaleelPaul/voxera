@@ -171,7 +171,7 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
     if (text.isEmpty) return;
     final language = ref.read(profileProvider).preferredLanguage;
     try {
-      await _tts.setLanguage('${language}-IN');
+      await _tts.setLanguage('$language-IN');
       await _tts.speak(text);
     } catch (_) {
       if (mounted) {
