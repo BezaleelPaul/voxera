@@ -14,6 +14,7 @@ services:
       VOXERA_WEB_TIMEOUT: "${VOXERA_WEB_TIMEOUT:-6.0}"
       VOXERA_DB_PATH: ":memory:"
       VOXERA_WHISPER_MODEL: "${VOXERA_WHISPER_MODEL:-tiny}"
+      VOXERA_PRELOAD_WHISPER: "0"
       VOXERA_OFFLINE: "${VOXERA_OFFLINE:-0}"
       VOXERA_CORS_ORIGINS: "${VOXERA_CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}"
     restart: unless-stopped
