@@ -1,0 +1,25 @@
+services:
+  voxera:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: voxera:round-2
+    container_name: voxera
+    ports:
+      - "${VOXERA_PORT:-8080}:8000"
+    environment:
+      PORT: "8000"
+      VOXERA_ENABLE_LLM: "0"
+      VOXERA_ENABLE_WEB_TRANSLATE: "${VOXERA_ENABLE_WEB_TRANSLATE:-1}"
+      VOXERA_WEB_TIMEOUT: "${VOXERA_WEB_TIMEOUT:-6.0}"
+      VOXERA_DB_PATH: ":memory:"
+      VOXERA_WHISPER_MODEL: "${VOXERA_WHISPER_MODEL:-tiny}"
+      VOXERA_OFFLINE: "${VOXERA_OFFLINE:-0}"
+      VOXERA_CORS_ORIGINS: "${VOXERA_CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
