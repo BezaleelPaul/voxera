@@ -152,7 +152,9 @@ class _SplashScreenState extends State<SplashScreen>
         final healthy = override != null
             ? await override()
             : (await http
-                    .get(Uri.parse('$apiBase/health'))
+                    .get(Uri.parse(
+                      '$apiBase/health?probe=${DateTime.now().microsecondsSinceEpoch}',
+                    ))
                     .timeout(const Duration(seconds: 15)))
                 .statusCode ==
                 200;
