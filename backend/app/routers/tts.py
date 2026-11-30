@@ -366,7 +366,23 @@ def speak_text(
                 timeout=8,
             )
 
-        final_path = mastered_path if _master_voice_wav(raw_path_to_master, mastered_path) else raw_path
+        if _master_voice_wav(raw_path_to_master, mastered_path):
+            final_path = mastered_path
+        elif raw_path_to_master != raw_path:
+            # Google TTS returns MP3. If ffmpeg is absent or mastering fails,
+            # never return the still-empty WAV temp file as a successful response.
+            voice = _ESPEAK_LANG_MAP.get(lang_code, "en")
+            subprocess.run(
+                ["espeak-ng", "-v", voice, "-s", "145", "-w", raw_path, cleaned],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=8,
+            )
+            final_path = raw_path
+        else:
+            final_path = raw_path
+
         with open(final_path, "rb") as f:
             wav_bytes = f.read()
 
