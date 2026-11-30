@@ -13,10 +13,17 @@ from typing import Dict, List, Optional
 class VoxeraStorage:
     def __init__(self, db_path: Optional[str] = None):
         if db_path is None:
-            db_path = os.environ.get(
-                "VOXERA_DB_PATH",
-                os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "voxera.db"),
-            )
+            db_path = os.environ.get("VOXERA_DB_PATH")
+            if not db_path:
+                if os.environ.get("VERCEL"):
+                    # Vercel Functions have a read-only filesystem except /tmp;
+                    # fall back to an in-memory database (re-seeded per boot).
+                    db_path = ":memory:"
+                else:
+                    db_path = os.path.join(
+                        os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+                        "voxera.db",
+                    )
         self.db_path = db_path
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(self.db_path, check_same_thread=False)

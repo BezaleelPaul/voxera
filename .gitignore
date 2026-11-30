@@ -19,3 +19,7 @@ venv/
 # OS / Editor
 .DS_Store
 *.swp
+
+# Vercel-served frontend build (regenerated at deploy time)
+backend/public/
+.vercel/

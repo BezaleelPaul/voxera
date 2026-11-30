@@ -30,8 +30,9 @@ class AppConstants {
   /// Resolves the live backend base URL.
   ///
   /// A deployed web build can be re-pointed at any backend without a rebuild
-  /// by adding `?api=https://host` to the page URL; otherwise the value baked
-  /// in at build time (`--dart-define=VOXERA_API_URL=...`) is used.
+  /// by adding `?api=https://host` to the page URL. When `VOXERA_API_URL` was
+  /// baked in empty (single-project Vercel deploy), the current origin is used
+  /// so the frontend and FastAPI backend share one domain.
   static String resolveApiBaseUrl() {
     try {
       final override = Uri.base.queryParameters['api'];
@@ -40,6 +41,13 @@ class AppConstants {
       }
     } catch (_) {
       // Uri.base is not meaningful on all platforms; fall through.
+    }
+    if (apiBaseUrl.isEmpty) {
+      try {
+        if (Uri.base.hasScheme && Uri.base.host.isNotEmpty) {
+          return Uri.base.origin;
+        }
+      } catch (_) {}
     }
     return apiBaseUrl;
   }
