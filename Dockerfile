@@ -1,9 +1,19 @@
 # syntax=docker/dockerfile:1
 
-# Build the Flutter web application.
-FROM ghcr.io/cirruslabs/flutter:3.50.1 AS frontend-build
+# Build Flutter Web with the exact SDK line required by frontend/pubspec.yaml.
+FROM debian:bookworm-slim AS frontend-build
+ARG FLUTTER_VERSION=3.50.1
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl git unzip xz-utils zip bash \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" \
+    -o /tmp/flutter.tar.xz \
+    && tar -xf /tmp/flutter.tar.xz -C /opt \
+    && rm /tmp/flutter.tar.xz
+ENV PATH="/opt/flutter/bin:/opt/flutter/bin/cache/dart-sdk/bin:${PATH}"
+RUN flutter config --enable-web && flutter --version
 WORKDIR /workspace/frontend
-COPY frontend/pubspec.yaml frontend/pubspec.lock* ./
+COPY frontend/pubspec.yaml frontend/pubspec.lock ./
 RUN flutter pub get
 COPY frontend/ ./
 RUN flutter build web --release \
@@ -19,7 +29,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     VOXERA_ENABLE_WEB_TRANSLATE=1 \
     VOXERA_WEB_TIMEOUT=6.0 \
     VOXERA_DB_PATH=:memory: \
-    VOXERA_WHISPER_MODEL=tiny
+    VOXERA_WHISPER_MODEL=tiny \
+    VOXERA_PRELOAD_WHISPER=0
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     espeak-ng ffmpeg curl \
