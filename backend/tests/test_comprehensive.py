@@ -8,8 +8,13 @@ client = TestClient(app)
 def test_root_and_health_and_model_status():
     root = client.get("/")
     assert root.status_code == 200
-    assert root.json()["app"] == "VOXERA"
-    assert root.json()["version"] == "2.0.0"
+    if "text/html" in root.headers.get("content-type", ""):
+        # The container serves the compiled Flutter web client at the root.
+        assert "flutter_bootstrap.js" in root.text
+    else:
+        # API-only development runs return service metadata instead.
+        assert root.json()["app"] == "VOXERA"
+        assert root.json()["version"] == "2.0.0"
 
     health = client.get("/health")
     assert health.status_code == 200
