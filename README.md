@@ -1,0 +1,86 @@
+# VOXERA
+
+**Every voice. Every language. Every way of communicating.**
+
+VOXERA is a voice-first, multimodal communication prototype for India. It brings speech, multilingual text, text-to-speech and AAC (augmentative and alternative communication) into one conversation experience.
+
+This repository is prepared for the **Scaler × Wispr Flow — India Runs on Voice, Round 2** prototype requirement: one working flow, easy to start, with no required secret keys.
+
+## Start the prototype
+
+Requirements: Docker Engine and the Docker Compose plugin.
+
+```bash
+git clone https://github.com/BezaleelPaul/voxera.git
+cd voxera
+docker compose up --build
+```
+
+Open **http://localhost:8080**. The Flutter web application is served by the FastAPI process on the same port. The first Docker build downloads the Flutter SDK image and application dependencies, so it can take several minutes.
+
+Stop it with:
+
+```bash
+docker compose down
+```
+
+No `.env` file or third-party API key is required to start the application. Optional settings are documented in `.env.example`.
+
+## What is included
+
+- Flutter application for the communication experience.
+- FastAPI backend for rooms, messages, translation, voice workflows and text-to-speech.
+- Kannada and English communication paths, with additional Indian-language support in the translation services.
+- AAC message composition and multimodal conversation models.
+- A local eSpeak-NG speech fallback in the container.
+- Optional local Whisper transcription support, loaded only when the transcription endpoint is used.
+
+External translation and neural speech services may require internet access. When those services are unavailable, the application should communicate the limitation rather than imply a remote action succeeded. Browser microphone recognition also depends on browser support and microphone permission.
+
+## Docker configuration
+
+Copy `.env.example` to `.env` only if you want to override defaults. The app starts without it.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `VOXERA_PORT` | `8080` | Host port exposed by Compose |
+| `VOXERA_ENABLE_WEB_TRANSLATE` | `1` | Enable the no-key web translation fallback |
+| `VOXERA_WEB_TIMEOUT` | `6.0` | External translation timeout in seconds |
+| `VOXERA_WHISPER_MODEL` | `tiny` | Local Whisper model size when transcription is enabled |
+| `VOXERA_OFFLINE` | `0` | Disable online TTS/translation fallbacks when set to `1` |
+
+## Useful endpoints
+
+- `/` — Flutter web application
+- `/health` — service health
+- `/docs` — interactive API documentation
+- `/api/v1/voice-flow/tracks` — available prototype scenarios
+- `/api/v1/voice-flow/process` — process a transcript through filler cleanup, translation and structured output
+- `/api/v1/tts/speak` — text-to-speech
+- `/api/v1/tts/transcribe` — optional local audio transcription
+
+## Local backend development
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+## Important prototype boundaries
+
+VOXERA is a communication prototype, not an emergency dispatch system, a clinical decision-support system, or an official government filing service. Generated civic and healthcare summaries are demonstrations and are not submitted to external authorities or medical records. Sign-language content must be treated as a curated learning aid, not automatic sign-language translation.
+
+## Architecture
+
+- **Frontend:** Flutter / Dart
+- **API:** FastAPI / Python
+- **Speech:** browser/device speech recognition, optional local Whisper transcription, TTS with local eSpeak-NG fallback
+- **Translation:** local phrase and normalization logic with optional no-key online translation fallback
+- **Communication:** REST and WebSocket endpoints
+
+## Submission
+
+The Round 2 submission includes this public repository, a short demonstration video and a text-readable pitch deck PDF. See the repository's release notes and demo materials for the exact prototype scope.
