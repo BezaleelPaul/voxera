@@ -50,11 +50,11 @@ jobs:
         run: docker build -t voxera:round-2 .
       - name: Smoke-test the no-key container startup
         run: |
-          docker run -d --name voxera-smoke -p 8080:8000 voxera:round-2
+          docker compose up -d --no-build
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8080/health >/dev/null; then break; fi
             sleep 2
           done
           curl -fsS http://127.0.0.1:8080/health
           curl -fsS http://127.0.0.1:8080/ | grep -q 'flutter_bootstrap.js'
-          docker rm -f voxera-smoke
+          docker compose down --remove-orphans
