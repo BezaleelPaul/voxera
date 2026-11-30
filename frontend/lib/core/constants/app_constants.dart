@@ -20,11 +20,11 @@ class AppConstants {
 
   static const String apiBaseUrl = String.fromEnvironment(
     'VOXERA_API_URL',
-    defaultValue: 'http://127.0.0.1:8000',
+    defaultValue: '',
   );
   static const String wsBaseUrl = String.fromEnvironment(
     'VOXERA_WS_URL',
-    defaultValue: 'ws://127.0.0.1:8000',
+    defaultValue: '',
   );
 
   /// Resolves the live backend base URL.
