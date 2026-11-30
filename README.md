@@ -16,7 +16,7 @@ cd voxera
 docker compose up --build
 ```
 
-Open **http://localhost:8080**. The Docker build opens directly into the Bharat voice-first prototype screen; the Flutter web application is served by FastAPI on the same port. The first Docker build downloads the Flutter SDK image and application dependencies, so it can take several minutes.
+Open **http://localhost:8080**. VOXERA first shows its branded startup screen, checks that the API is ready, and then opens the Bharat voice-first demo. The Flutter web application and FastAPI backend are served from the same origin. The first Docker build downloads the Flutter SDK image and application dependencies, so it can take several minutes.
 
 Stop it with:
 
@@ -52,7 +52,7 @@ Copy `.env.example` to `.env` only if you want to override defaults. The app sta
 ## Useful endpoints
 
 - `/` — Flutter web application
-- `/health` — service health
+- `/health` — lightweight service readiness check (used by the startup screen and hosting health probe)
 - `/docs` — interactive API documentation
 - `/api/v1/voice-flow/tracks` — available prototype scenarios
 - `/api/v1/voice-flow/process` — process a transcript through filler cleanup, translation and structured output
@@ -83,4 +83,8 @@ VOXERA is a communication prototype, not an emergency dispatch system, a clinica
 
 ## Submission
 
-The Round 2 submission includes this public repository, a short demonstration video and a text-readable pitch deck PDF. See the repository's release notes and demo materials for the exact prototype scope.
+The Round 2 submission includes this public repository, a short demonstration video and a text-readable pitch deck PDF. See `SUBMISSION_DEMO.md` for the recording runbook and exact prototype scope.
+
+## Cloud deployment status
+
+The repository includes a Render Blueprint as a starting point, but a public cloud deployment is not complete until a hosting service is provisioned, persistent storage is configured, and the deployed URL is smoke-tested. The current Blueprint still uses an in-memory database; do not treat it as persistent production storage.
