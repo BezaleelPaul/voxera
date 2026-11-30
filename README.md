@@ -69,6 +69,23 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
+## Translation coverage
+
+All **22 Scheduled languages** are covered for common phrases (medical, civic, daily needs) by the offline phrasebook/intent engine. Free-form sentences are translated by Google's neural endpoint for **20 of them**; Manipuri is served under Google's `mni-Mtei` code.
+
+Kashmiri (`ks`) and Bodo (`brx`) are not in Google's 249-language list. Arbitrary sentences for them fall back to MyMemory (variable quality) and then the optional LLM bridge (`VOXERA_ENABLE_LLM=1` plus `VOXERA_LLM_URL`/`VOXERA_LLM_API_KEY`, documented in `.env.example`). Without the bridge, Bodo typically returns the source text with low confidence and `translation_tier: offline_original` — never a fabricated translation.
+
+Verify it against a running backend:
+
+```bash
+# Offline regression: 22-language phrasebook matrix (no network needed)
+VOXERA_DB_PATH=:memory: PYTHONPATH=backend python3 -m pytest -q backend/tests/test_translation_coverage.py
+
+# Live smoke test: phrasebook + neural + Romanized input
+python3 tools/translation_smoke_test.py --base-url http://127.0.0.1:8000 -v
+python3 tools/translation_smoke_test.py --base-url https://voxera-backend-s58s.onrender.com --strict
+```
+
 ## Important prototype boundaries
 
 VOXERA is a communication prototype, not an emergency dispatch system, a clinical decision-support system, or an official government filing service. Generated civic and healthcare summaries are demonstrations and are not submitted to external authorities or medical records. Sign-language content must be treated as a curated learning aid, not automatic sign-language translation.

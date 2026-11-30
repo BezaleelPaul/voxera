@@ -65,7 +65,7 @@ every selected language.
 2. **Tier 2 (22-Language Pan-Indian Lexicon + Romanized Bridge):** Resolves native scripts and Romanized Indic inputs (`paani chahiye`, `neeru beku`, `thanni venum`) to canonical intents, adapting output to the recipient's `preferred_language` and `preferred_dialect` with Romanized pronunciation guides.
 3. **Tier 3 (Compositional Code-Switch Engine):** Handles mixed-language Indian sentences (e.g., `"Bhai please paani dena"`) by composing detected intent clauses.
 4. **Tier 4 (Neural Web Translation — primary quality path):** Free-form text is translated with Google's neural endpoint (native script + Romanization via `&dt=t&dt=rm`) and falls back to MyMemory. `web_translate.py` adds caching, transliteration and `transliterate_romanized` (Google Input Tools) for Romanized→native upgrades.
-5. **Tier 5 (Optional Local LLM Bridge):** For the few language pairs the web providers omit (`ks`, `brx`, `mni`), routes through `VOXERA_LLM_URL` when `VOXERA_ENABLE_LLM=1`.
+5. **Tier 5 (Optional Local LLM Bridge):** For the two pairs Google omits (`ks`, `brx`), after the MyMemory fallback, routes through `VOXERA_LLM_URL` when `VOXERA_ENABLE_LLM=1`. Manipuri is served by Google as `mni-Mtei`, so it no longer needs the bridge.
 6. **Tier 6 (Honest Offline):** If nothing matches, the original text is returned
    with low confidence — never a fabricated `[KN] English` string.
 

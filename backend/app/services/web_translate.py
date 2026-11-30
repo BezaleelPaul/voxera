@@ -31,8 +31,11 @@ _GOOGLE_URL = "https://clients5.google.com/translate_a/single"
 _MYMEMORY_URL = "https://api.mymemory.translated.net/get"
 _INPUT_TOOLS_URL = "https://inputtools.google.com/request"
 
-# Google does not expose neural translation for these scheduled languages.
-GOOGLE_UNSUPPORTED = {"ks", "brx", "mni"}
+# Google publishes 249 languages and serves Manipuri as "mni-Mtei". Kashmiri
+# (ks) and Bodo (brx) are not in that list, so free-form text for those pairs
+# falls through to the optional LLM bridge. Their common phrases still come
+# from the local phrasebook / intent matcher, which covers all 22 languages.
+GOOGLE_UNSUPPORTED = {"ks", "brx"}
 
 # Language codes that Google expects differently from our ISO-ish codes.
 GOOGLE_CODE = {
@@ -41,6 +44,7 @@ GOOGLE_CODE = {
     "mai": "mai",
     "doi": "doi",
     "sat": "sat",
+    "mni": "mni-Mtei",
 }
 
 _CACHE_MAX = 768
