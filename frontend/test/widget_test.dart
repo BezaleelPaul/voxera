@@ -347,4 +347,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Clear'), findsNothing);
   });
+
+  testWidgets(
+    'SplashScreen opens demo mode when the backend never responds',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      SplashScreen.healthCheckOverride = () async => false;
+      SplashScreen.demoFallbackTimeout = const Duration(seconds: 4);
+      addTearDown(() {
+        SplashScreen.healthCheckOverride = null;
+        SplashScreen.demoFallbackTimeout = const Duration(seconds: 15);
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: const VoxeraApp(),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 1));
+
+      // The deck is reachable even with no backend, so the bundled demo runs.
+      expect(
+        find.text('Everything you say lands here', skipOffstage: false),
+        findsOneWidget,
+      );
+    },
+  );
 }

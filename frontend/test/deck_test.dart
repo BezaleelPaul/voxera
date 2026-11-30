@@ -49,6 +49,18 @@ class _FakeApi extends ApiService {
   }
 }
 
+class _DownApi extends ApiService {
+  @override
+  Future<Map<String, dynamic>> translateBatch({
+    required String text,
+    required String sourceLang,
+    required List<String> targetLanguages,
+    String? targetDialect,
+  }) async {
+    throw Exception('backend offline');
+  }
+}
+
 class _SilentTts extends TtsService {
   @override
   Future<void> speak(String text, {String language = 'en'}) async {}
@@ -81,5 +93,31 @@ void main() {
     expect(find.text('Nanage neeru beku'), findsOneWidget);
     expect(find.text('Everything you say lands here'), findsNothing);
     expect(find.textContaining('1 output'), findsOneWidget);
+  });
+
+  testWidgets('Deck falls back to bundled demo output when backend is down',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          apiServiceProvider.overrideWithValue(_DownApi()),
+          ttsServiceProvider.overrideWithValue(_SilentTts()),
+        ],
+        child: const MaterialApp(home: DeckScreen()),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('I need water'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+
+    expect(find.text('ನನಗೆ ನೀರು ಬೇಕು'), findsOneWidget);
+    expect(find.text('Nanage neeru beku'), findsOneWidget);
+    expect(find.textContaining('Demo mode'), findsWidgets);
   });
 }

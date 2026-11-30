@@ -32,6 +32,13 @@ class SplashScreen extends StatefulWidget {
   @visibleForTesting
   static Duration readinessTimeout = const Duration(seconds: 90);
 
+  /// If the backend cannot be reached within this window we open the app in
+  /// bundled demo mode instead of leaving the visitor on a cold-start screen
+  /// forever. Every later translation still tries the real backend first, so
+  /// the app recovers automatically if the server wakes up.
+  @visibleForTesting
+  static Duration demoFallbackTimeout = const Duration(seconds: 15);
+
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
@@ -152,12 +159,14 @@ class _SplashScreenState extends State<SplashScreen>
         final healthy = override != null
             ? await override()
             : (await http
-                    .get(Uri.parse(
-                      '$apiBase/health?probe=${DateTime.now().microsecondsSinceEpoch}',
-                    ))
-                    .timeout(const Duration(seconds: 15)))
-                .statusCode ==
-                200;
+                          .get(
+                            Uri.parse(
+                              '$apiBase/health?probe=${DateTime.now().microsecondsSinceEpoch}',
+                            ),
+                          )
+                          .timeout(const Duration(seconds: 15)))
+                      .statusCode ==
+                  200;
         if (healthy) {
           if (!mounted || run != _runId) return;
           _runId++;
@@ -171,9 +180,11 @@ class _SplashScreenState extends State<SplashScreen>
           });
           await Future.delayed(const Duration(milliseconds: 650));
           if (mounted) {
-            context.go(const bool.fromEnvironment('VOXERA_DEMO_MODE')
-                ? '/bharat-tracks'
-                : '/dashboard');
+            context.go(
+              const bool.fromEnvironment('VOXERA_DEMO_MODE')
+                  ? '/bharat-tracks'
+                  : '/dashboard',
+            );
           }
           return;
         }
@@ -186,14 +197,34 @@ class _SplashScreenState extends State<SplashScreen>
           _elapsedSeconds >= SplashScreen.readinessTimeout.inSeconds) {
         setState(() {
           _slowWake = true;
-          _statusMessage =
-              'Still waking VOXERA. Free hosting can take a few minutes; retrying automatically…';
+          _statusMessage = 'Still waking VOXERA. Free hosting can take a few minutes; retrying automatically…';
           _progress = math.max(_progress, 0.94);
         });
       }
 
+      // No healthy backend yet: after a short grace period, open the app
+      // anyway so the demo is always reachable with bundled translations.
+      if (_elapsedSeconds >= SplashScreen.demoFallbackTimeout.inSeconds) {
+        _enterDemo();
+        return;
+      }
+
       await Future.delayed(_pollInterval);
     }
+  }
+
+  void _enterDemo() {
+    if (!mounted) return;
+    _runId++;
+    _progressTicker?.cancel();
+    setState(() {
+      _checkingService = false;
+      _stage = _SplashStage.ready;
+      _statusMessage =
+          'Opening in demo mode. Live services will reconnect automatically.';
+      _progress = 1;
+    });
+    context.go('/dashboard');
   }
 
   void _retry() {
@@ -220,178 +251,188 @@ class _SplashScreenState extends State<SplashScreen>
       body: AuroraBackground(
         showGrid: true,
         child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: 190,
-                height: 190,
-                child: AnimatedBuilder(
-                  animation: _ctrl,
-                  builder: (context, _) {
-                    final t = _ctrl.value;
-                    return Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        for (var i = 0; i < 3; i++)
-                          Transform.rotate(
-                            angle: t * math.pi * 2 * (i.isEven ? 1 : -1),
-                            child: Container(
-                              width: 120 + i * 26,
-                              height: 120 + i * 26,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: [
-                                    VColors.iris,
-                                    VColors.aqua,
-                                    VColors.saffron,
-                                  ][i].withValues(alpha: 0.22),
-                                  width: 1.2,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 190,
+                  height: 190,
+                  child: AnimatedBuilder(
+                    animation: _ctrl,
+                    builder: (context, _) {
+                      final t = _ctrl.value;
+                      return Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          for (var i = 0; i < 3; i++)
+                            Transform.rotate(
+                              angle: t * math.pi * 2 * (i.isEven ? 1 : -1),
+                              child: Container(
+                                width: 120 + i * 26,
+                                height: 120 + i * 26,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: [
+                                      VColors.iris,
+                                      VColors.aqua,
+                                      VColors.saffron,
+                                    ][i].withValues(alpha: 0.22),
+                                    width: 1.2,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        Container(
-                          width: 108,
-                          height: 108,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: SweepGradient(
-                              transform: GradientRotation(t * math.pi * 2),
-                              colors: const [
-                                VColors.iris,
-                                VColors.cobalt,
-                                VColors.aqua,
-                                VColors.saffron,
-                                VColors.iris,
-                              ],
-                            ),
-                            boxShadow: VShadows.glow(
-                              VColors.iris,
-                              blur: 54,
-                              alpha: 0.5,
-                            ),
-                          ),
-                          child: Container(
-                            margin: const EdgeInsets.all(7),
+                          Container(
+                            width: 108,
+                            height: 108,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: VColors.deep.withValues(alpha: 0.75),
+                              gradient: SweepGradient(
+                                transform: GradientRotation(t * math.pi * 2),
+                                colors: const [
+                                  VColors.iris,
+                                  VColors.cobalt,
+                                  VColors.aqua,
+                                  VColors.saffron,
+                                  VColors.iris,
+                                ],
+                              ),
+                              boxShadow: VShadows.glow(
+                                VColors.iris,
+                                blur: 54,
+                                alpha: 0.5,
+                              ),
                             ),
-                            child: const Icon(
-                              Icons.graphic_eq_rounded,
-                              size: 44,
-                              color: Colors.white,
+                            child: Container(
+                              margin: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: VColors.deep.withValues(alpha: 0.75),
+                              ),
+                              child: const Icon(
+                                Icons.graphic_eq_rounded,
+                                size: 44,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    );
-                  },
+                        ],
+                      );
+                    },
+                  ),
                 ),
-              ),
-              const SizedBox(height: 34),
-              const GradientText(
-                AppConstants.appName,
-                style: TextStyle(
-                  fontSize: 40,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 8,
+                const SizedBox(height: 34),
+                const GradientText(
+                  AppConstants.appName,
+                  style: TextStyle(
+                    fontSize: 40,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 8,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 48),
-                child: Text(
-                  AppConstants.tagline,
-                  textAlign: TextAlign.center,
-                  style: VText.caption.copyWith(fontSize: 13, height: 1.5),
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 48),
+                  child: Text(
+                    AppConstants.tagline,
+                    textAlign: TextAlign.center,
+                    style: VText.caption.copyWith(fontSize: 13, height: 1.5),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                height: 92,
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 250),
-                  child: _checkingService
-                      ? Column(
-                          key: const ValueKey('cold-start-progress'),
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            _VoiceWave(animation: _waveCtrl),
-                            const SizedBox(height: 10),
-                            SizedBox(
-                              width: 236,
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(999),
-                                child: LinearProgressIndicator(
-                                  value: _progress,
-                                  minHeight: 5,
-                                  backgroundColor:
-                                      Colors.white.withValues(alpha: 0.08),
+                const SizedBox(height: 24),
+                SizedBox(
+                  height: 92,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: _checkingService
+                        ? Column(
+                            key: const ValueKey('cold-start-progress'),
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              _VoiceWave(animation: _waveCtrl),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: 236,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: LinearProgressIndicator(
+                                    value: _progress,
+                                    minHeight: 5,
+                                    backgroundColor: Colors.white.withValues(
+                                      alpha: 0.08,
+                                    ),
+                                    color: VColors.aqua,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 7),
+                              Text(
+                                _stageLabel,
+                                style: VText.micro.copyWith(
+                                  fontSize: 9,
+                                  letterSpacing: 1.4,
                                   color: VColors.aqua,
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 7),
-                            Text(
-                              _stageLabel,
-                              style: VText.micro.copyWith(
-                                fontSize: 9,
-                                letterSpacing: 1.4,
-                                color: VColors.aqua,
-                              ),
-                            ),
-                          ],
-                        )
-                      : const Icon(
-                          Icons.check_circle_outline,
-                          key: ValueKey('service-ready'),
-                          color: VColors.aqua,
-                          size: 24,
-                        ),
+                            ],
+                          )
+                        : const Icon(
+                            Icons.check_circle_outline,
+                            key: ValueKey('service-ready'),
+                            color: VColors.aqua,
+                            size: 24,
+                          ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 28),
-                child: Semantics(
-                  liveRegion: true,
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      _statusMessage,
+                      textAlign: TextAlign.center,
+                      style: VText.caption.copyWith(fontSize: 12),
+                    ),
+                  ),
+                ),
+                if (_checkingService && _elapsedSeconds >= 5)
+                  TextButton.icon(
+                    key: const ValueKey('skip-to-demo'),
+                    onPressed: _enterDemo,
+                    icon: const Icon(Icons.science_rounded, size: 18),
+                    label: const Text('Continue in demo mode'),
+                  ),
+                if (_slowWake && _checkingService)
+                  TextButton.icon(
+                    key: const ValueKey('retry-service'),
+                    onPressed: _retry,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Retry now'),
+                  ),
+                const SizedBox(height: 22),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: VColors.hairline),
+                  ),
                   child: Text(
-                    _statusMessage,
-                    textAlign: TextAlign.center,
-                    style: VText.caption.copyWith(fontSize: 12),
+                    '22 LANGUAGES  ·  86 DIALECTS  ·  VOICE + AAC + ISL',
+                    style: VText.micro.copyWith(
+                      fontSize: 9,
+                      color: VColors.textMuted,
+                    ),
                   ),
                 ),
-              ),
-              if (_slowWake && _checkingService)
-                TextButton.icon(
-                  key: const ValueKey('retry-service'),
-                  onPressed: _retry,
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: const Text('Retry now'),
-                ),
-              const SizedBox(height: 22),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.05),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: VColors.hairline),
-                ),
-                child: Text(
-                  '22 LANGUAGES  ·  86 DIALECTS  ·  VOICE + AAC + ISL',
-                  style: VText.micro.copyWith(
-                    fontSize: 9,
-                    color: VColors.textMuted,
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
