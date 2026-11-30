@@ -26,9 +26,11 @@ class SplashScreen extends StatefulWidget {
   @visibleForTesting
   static Future<bool> Function()? healthCheckOverride;
 
-  /// Test hook: shortens the cold-start wait in widget tests.
+  /// How long the screen waits before it switches to the slower
+  /// "still waking" message. Polling never stops on its own, so a slow Render
+  /// deploy can finish after this threshold without showing a dead end.
   @visibleForTesting
-  static Duration readinessTimeout = const Duration(seconds: 120);
+  static Duration readinessTimeout = const Duration(seconds: 90);
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -39,12 +41,12 @@ class _SplashScreenState extends State<SplashScreen>
   static const Duration _pollInterval = Duration(seconds: 3);
 
   bool _checkingService = true;
-  bool _serviceUnavailable = false;
+  bool _slowWake = false;
   _SplashStage _stage = _SplashStage.contacting;
   String _statusMessage = 'Contacting VOXERA…';
   double _progress = 0.04;
   int _elapsedSeconds = 0;
-  int _attempt = 0;
+  int _runId = 0;
   Timer? _progressTicker;
 
   late final AnimationController _ctrl = AnimationController(
@@ -65,13 +67,14 @@ class _SplashScreenState extends State<SplashScreen>
 
   void _startWaiting() {
     _progressTicker?.cancel();
+    final run = ++_runId;
     _elapsedSeconds = 0;
-    _attempt = 0;
+    _slowWake = false;
     _stage = _SplashStage.contacting;
     _statusMessage = 'Contacting VOXERA…';
     _progress = 0.04;
     _progressTicker = Timer.periodic(const Duration(seconds: 1), _tick);
-    _waitForService();
+    _waitForService(run);
   }
 
   void _tick(Timer _) {
@@ -79,10 +82,12 @@ class _SplashScreenState extends State<SplashScreen>
     setState(() {
       _elapsedSeconds++;
       _stage = _stageForElapsed(_elapsedSeconds);
-      _statusMessage = _messageFor(_stage);
+      _statusMessage = _slowWake
+          ? 'Still waking VOXERA. Free hosting can take a few minutes; retrying automatically…'
+          : _messageFor(_stage);
       // Keep some room so the bar never claims to be finished early.
       _progress = math.min(
-        0.92,
+        _slowWake ? 0.97 : 0.92,
         0.04 + (_elapsedSeconds / 60.0) * 0.88,
       );
     });
@@ -116,6 +121,7 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   String get _stageLabel {
+    if (_slowWake && _checkingService) return 'STILL WAKING';
     switch (_stage) {
       case _SplashStage.contacting:
         return 'CONNECTING';
@@ -134,30 +140,29 @@ class _SplashScreenState extends State<SplashScreen>
     }
   }
 
-  Future<void> _waitForService() async {
+  Future<void> _waitForService(int run) async {
     final apiBase = AppConstants.resolveApiBaseUrl();
-    final maxAttempts =
-        (SplashScreen.readinessTimeout.inSeconds / _pollInterval.inSeconds)
-            .ceil()
-            .clamp(1, 100);
 
-    while (mounted && _attempt < maxAttempts) {
-      _attempt++;
+    // Keep polling for as long as the screen is mounted. A free Render
+    // instance can take longer than the normal staged messages suggest,
+    // especially right after a deploy; never turn that into a dead end.
+    while (mounted && run == _runId) {
       try {
         final override = SplashScreen.healthCheckOverride;
         final healthy = override != null
             ? await override()
             : (await http
                     .get(Uri.parse('$apiBase/health'))
-                    .timeout(const Duration(seconds: 10)))
+                    .timeout(const Duration(seconds: 15)))
                 .statusCode ==
                 200;
         if (healthy) {
-          if (!mounted) return;
+          if (!mounted || run != _runId) return;
+          _runId++;
           _progressTicker?.cancel();
           setState(() {
             _checkingService = false;
-            _serviceUnavailable = false;
+            _slowWake = false;
             _stage = _SplashStage.ready;
             _statusMessage = _messageFor(_SplashStage.ready);
             _progress = 1;
@@ -173,26 +178,27 @@ class _SplashScreenState extends State<SplashScreen>
       } catch (_) {
         // A sleeping free-tier service may need time to wake up.
       }
-      if (!mounted) return;
+      if (!mounted || run != _runId) return;
+
+      if (!_slowWake &&
+          _elapsedSeconds >= SplashScreen.readinessTimeout.inSeconds) {
+        setState(() {
+          _slowWake = true;
+          _statusMessage =
+              'Still waking VOXERA. Free hosting can take a few minutes; retrying automatically…';
+          _progress = math.max(_progress, 0.94);
+        });
+      }
+
       await Future.delayed(_pollInterval);
     }
-
-    if (!mounted) return;
-    _progressTicker?.cancel();
-    setState(() {
-      _checkingService = false;
-      _serviceUnavailable = true;
-      _stage = _SplashStage.failed;
-      _statusMessage = _messageFor(_SplashStage.failed);
-      _progress = 0;
-    });
   }
 
   void _retry() {
     if (!mounted) return;
     setState(() {
       _checkingService = true;
-      _serviceUnavailable = false;
+      _slowWake = false;
     });
     _startWaiting();
   }
@@ -337,19 +343,12 @@ class _SplashScreenState extends State<SplashScreen>
                             ),
                           ],
                         )
-                      : _serviceUnavailable
-                          ? TextButton.icon(
-                              key: const ValueKey('retry-service'),
-                              onPressed: _retry,
-                              icon: const Icon(Icons.refresh_rounded),
-                              label: const Text('Try again'),
-                            )
-                          : const Icon(
-                              Icons.check_circle_outline,
-                              key: ValueKey('service-ready'),
-                              color: VColors.aqua,
-                              size: 24,
-                            ),
+                      : const Icon(
+                          Icons.check_circle_outline,
+                          key: ValueKey('service-ready'),
+                          color: VColors.aqua,
+                          size: 24,
+                        ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -364,6 +363,13 @@ class _SplashScreenState extends State<SplashScreen>
                   ),
                 ),
               ),
+              if (_slowWake && _checkingService)
+                TextButton.icon(
+                  key: const ValueKey('retry-service'),
+                  onPressed: _retry,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('Retry now'),
+                ),
               const SizedBox(height: 22),
               Container(
                 padding: const EdgeInsets.symmetric(

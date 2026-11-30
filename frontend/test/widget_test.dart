@@ -119,13 +119,52 @@ void main() {
 
       await tester.pump(const Duration(seconds: 7));
       await tester.pump(const Duration(seconds: 1));
-      expect(find.text('Try again'), findsOneWidget);
-      expect(find.textContaining('could not reach VOXERA'), findsOneWidget);
+      expect(find.text('STILL WAKING'), findsOneWidget);
+      expect(find.textContaining('Still waking VOXERA'), findsOneWidget);
+      expect(find.text('Retry now'), findsOneWidget);
 
       SplashScreen.healthCheckOverride = () async => true;
-      await tester.tap(find.text('Try again'));
+      await tester.tap(find.text('Retry now'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(
+        find.text('Everything you say lands here', skipOffstage: false),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'SplashScreen recovers automatically after a slow wake',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      var checks = 0;
+      SplashScreen.healthCheckOverride = () async {
+        checks++;
+        return checks >= 4;
+      };
+      SplashScreen.readinessTimeout = const Duration(seconds: 6);
+      addTearDown(() {
+        SplashScreen.healthCheckOverride = null;
+        SplashScreen.readinessTimeout = const Duration(seconds: 90);
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: const VoxeraApp(),
+        ),
+      );
+      await tester.pump();
+
+      await tester.pump(const Duration(seconds: 7));
+      expect(find.text('STILL WAKING'), findsOneWidget);
+
+      // No tap: the next background poll at 9s succeeds.
+      await tester.pump(const Duration(seconds: 4));
       await tester.pump(const Duration(seconds: 1));
 
       expect(
