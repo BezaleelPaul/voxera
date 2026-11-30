@@ -21,6 +21,9 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
   int _selectedIdx = 0;
   bool _isProcessing = false;
   bool _isListening = false;
+  bool? _engineOnline;
+  bool _checkingEngine = false;
+  String? _micNotice;
   Map<String, dynamic>? _result;
 
   static final List<Map<String, dynamic>> _fallbackTracks = [
@@ -102,15 +105,25 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
   }
 
   Future<void> _loadTracks() async {
+    if (mounted) setState(() => _checkingEngine = true);
     try {
       final fetched = await ref.read(apiServiceProvider).getBharatTracks();
       if (fetched.isNotEmpty && mounted) {
         setState(() {
           _tracks = fetched;
           _voiceCtrl.text = _tracks[_selectedIdx]['sample_voice'] ?? '';
+          _engineOnline = true;
+          _checkingEngine = false;
         });
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _engineOnline = false;
+          _checkingEngine = false;
+        });
+      }
+    }
   }
 
   Color _trackColor(int idx) {
@@ -134,9 +147,11 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
     final available = await _speech.initialize();
     if (!available) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Speech recognition is unavailable in this browser. You can still edit or type the transcript below.')),
-        );
+        setState(() {
+          _isListening = false;
+          _micNotice =
+              'Microphone recognition is unavailable in this browser. The sample transcript below is ready — edit it and tap Run.';
+        });
       }
       return;
     }
@@ -151,16 +166,18 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
             _voiceCtrl.text = words;
             _voiceCtrl.selection = TextSelection.collapsed(offset: words.length);
             _isListening = !isFinal && _speech.isListening;
+            _micNotice = null;
           });
         },
       );
       if (mounted) setState(() => _isListening = _speech.isListening);
     } catch (_) {
       if (mounted) {
-        setState(() => _isListening = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not start the microphone. Check browser microphone permission.')),
-        );
+        setState(() {
+          _isListening = false;
+          _micNotice =
+              'Could not start the microphone. Check browser permission, or use the editable sample transcript below.';
+        });
       }
     }
   }
@@ -199,13 +216,17 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
         setState(() {
           _result = res;
           _isProcessing = false;
+          _engineOnline = true;
         });
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isProcessing = false);
+        setState(() {
+          _isProcessing = false;
+          _engineOnline = false;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
+          SnackBar(content: Text('Voice engine unavailable: $e')),
         );
       }
     }
@@ -251,6 +272,20 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
                 ],
               ),
             ),
+            if (_checkingEngine || _engineOnline == false) ...[
+              const SizedBox(height: 12),
+              _EngineStatusBanner(
+                checking: _checkingEngine,
+                onRetry: _loadTracks,
+              ),
+            ],
+            if (_micNotice != null) ...[
+              const SizedBox(height: 12),
+              _MicNoticeBanner(
+                message: _micNotice!,
+                onDismiss: () => setState(() => _micNotice = null),
+              ),
+            ],
             const SizedBox(height: 16),
 
             // 5 Bharat Cities & Tracks Carousel
@@ -364,7 +399,8 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
               controller: _voiceCtrl,
               maxLines: 3,
               decoration: const InputDecoration(
-                labelText: 'Recognized speech · edit before processing',
+                labelText:
+                    'Transcript · sample loaded — edit or speak, then run',
                 hintText: 'Speak or type naturally in your language...',
               ),
             ),
@@ -463,6 +499,98 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _EngineStatusBanner extends StatelessWidget {
+  const _EngineStatusBanner({required this.checking, required this.onRetry});
+
+  final bool checking;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF3D6),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE8C56A)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            checking ? Icons.sync_rounded : Icons.cloud_off_rounded,
+            size: 18,
+            color: const Color(0xFF8A5A00),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              checking
+                  ? 'Connecting to the voice engine…'
+                  : 'Voice engine is waking. The sample transcript still works locally.',
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: Color(0xFF6B4700),
+                height: 1.35,
+              ),
+            ),
+          ),
+          if (!checking)
+            TextButton(
+              onPressed: onRetry,
+              child: const Text('Retry'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MicNoticeBanner extends StatelessWidget {
+  const _MicNoticeBanner({required this.message, required this.onDismiss});
+
+  final String message;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF3D6),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE8C56A)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.mic_off_rounded,
+            size: 18,
+            color: Color(0xFF8A5A00),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: Color(0xFF6B4700),
+                height: 1.35,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Dismiss',
+            onPressed: onDismiss,
+            icon: const Icon(Icons.close_rounded, size: 18),
+            color: const Color(0xFF8A5A00),
+          ),
+        ],
       ),
     );
   }

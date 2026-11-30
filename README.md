@@ -96,7 +96,8 @@ The Round 2 submission includes this public repository, a short demonstration vi
 
 Render's free plan sleeps a service after roughly 15 minutes without traffic, so the first visit can take 60–90 seconds. The VOXERA splash screen waits for `/health` and retries automatically. To keep the demo warm:
 
-- The scheduled **Keep VOXERA warm** GitHub Actions workflow in `.github/workflows/keep-alive.yml` pings `/health` every 10 minutes. If your service has a different URL, set a repository variable named `VOXERA_PUBLIC_URL` under **Settings → Secrets and variables → Actions → Variables**.
+- The scheduled **Keep VOXERA warm** GitHub Actions workflow in `.github/workflows/keep-alive.yml` pings `/health` every 5 minutes. If your service has a different URL, set a repository variable named `VOXERA_PUBLIC_URL` under **Settings → Secrets and variables → Actions → Variables**.
+- For a guaranteed wake-up, add a free 5-minute HTTP monitor at an uptime service such as UptimeRobot, or run a local scheduler that curls `/health` every 5 minutes. The static Flutter page also starts the first `/health` request before the engine finishes booting, reducing the wait on a cold start.
 - You can also create a free 5-minute HTTP monitor at an uptime service such as UptimeRobot.
 
 The Blueprint intentionally uses `VOXERA_DB_PATH=:memory:`: rooms and messages are demo data and reset whenever Render restarts the service. Do not treat this deployment as persistent production storage.
