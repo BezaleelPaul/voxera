@@ -185,9 +185,17 @@ _cors_origins = [
     ).split(",")
     if origin.strip()
 ]
+# GitHub Pages builds (e.g. https://bezaleelpaul.github.io/voxera/) call the
+# Render API cross-origin, so allow project Pages origins without weakening
+# the explicit allow-list used by native and local clients.
+_cors_origin_regex = os.environ.get(
+    "VOXERA_CORS_ORIGIN_REGEX",
+    r"https://[a-zA-Z0-9-]+\.github\.io",
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
+    allow_origin_regex=_cors_origin_regex or None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],

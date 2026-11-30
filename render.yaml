@@ -38,4 +38,4 @@ services:
       - key: VOXERA_OFFLINE
         value: "0"
       - key: VOXERA_CORS_ORIGINS
-        value: https://voxera-backend-s58s.onrender.com
+        value: https://voxera-backend-s58s.onrender.com,https://bezaleelpaul.github.io
