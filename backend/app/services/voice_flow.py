@@ -149,7 +149,8 @@ class VoiceFlowService:
                 "ticket_id": f"BBMP-{uuid.uuid4().hex[:6].upper()}",
                 "category": category,
                 "priority": "High" if "emergency" in lower or "help" in lower else "Standard",
-                "status": "Filed via Voice-First Intake",
+                "status": "Draft created — not submitted to BBMP",
+                "disclaimer": "Demonstration only; no government complaint is filed.",
             }
 
         if track_id == "healthcare":
@@ -159,7 +160,8 @@ class VoiceFlowService:
                 "triage_id": f"TRIAGE-{uuid.uuid4().hex[:6].upper()}",
                 "severity": severity,
                 "chief_complaint": translated_text,
-                "recommended_action": "Route to regional-language duty doctor" if severity == "Urgent" else "Schedule OPD intake",
+                "recommended_action": "Consider contacting a qualified clinician" if severity == "Urgent" else "Consider scheduling a consultation",
+                "disclaimer": "Demonstration only; not a diagnosis, medical triage decision or clinical record.",
             }
 
         if track_id == "education":
@@ -181,7 +183,8 @@ class VoiceFlowService:
                 "ledger_id": f"KHATA-{uuid.uuid4().hex[:5].upper()}",
                 "entry_type": entry_type,
                 "amount": amount,
-                "status": "Recorded in Voice Ledger",
+                "status": "Preview only — not saved to a ledger",
+                "disclaimer": "Demonstration only; no real ledger entry or payment is created.",
             }
 
         # everyday_access
