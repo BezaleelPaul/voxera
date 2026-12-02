@@ -1,0 +1,72 @@
+name: Deploy frontend to GitHub Pages
+
+# Keeps the public demo (https://bezaleelpaul.github.io/voxera/) in sync with
+# `main` and bakes in the live Render backend. Pages is a static CDN host, so
+# the Flutter build must know where the FastAPI service lives.
+#
+# Override the backend by setting a repository variable named
+# VOXERA_PUBLIC_URL (Settings -> Secrets and variables -> Actions -> Variables).
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "frontend/**"
+      - "Dockerfile"
+      - ".github/workflows/deploy-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: voxera-pages-deploy
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.1"
+          channel: stable
+          cache: true
+
+      - name: Resolve live backend endpoints
+        id: endpoints
+        env:
+          PUBLIC_URL: ${{ vars.VOXERA_PUBLIC_URL || 'https://voxera-backend-s58s.onrender.com' }}
+        run: |
+          api="${PUBLIC_URL%/}"
+          case "$api" in
+            https://*) ws="wss://${api#https://}" ;;
+            http://*)  ws="ws://${api#http://}" ;;
+            *) echo "VOXERA_PUBLIC_URL must start with http:// or https://" >&2; exit 1 ;;
+          esac
+          echo "api=$api" >> "$GITHUB_OUTPUT"
+          echo "ws=$ws" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve Flutter packages
+        working-directory: frontend
+        run: flutter pub get
+
+      - name: Build Flutter web for Pages
+        working-directory: frontend
+        run: |
+          flutter build web --release \
+            --base-href /voxera/ \
+            --dart-define=VOXERA_API_URL=${{ steps.endpoints.outputs.api }} \
+            --dart-define=VOXERA_WS_URL=${{ steps.endpoints.outputs.ws }}
+
+      - name: Publish to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: ./frontend/build/web
+          force_orphan: true
+          enable_jekyll: false

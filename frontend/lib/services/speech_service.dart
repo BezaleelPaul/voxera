@@ -130,7 +130,7 @@ class SpeechRecognitionService {
       final cb = _linuxCallback;
       _linuxCallback = null;
       final transcript = await stopLinuxMicRecordingAndTranscribe(
-        apiBaseUrl: AppConstants.apiBaseUrl,
+        apiBaseUrl: AppConstants.resolveApiBaseUrl(),
         languageCode: _activeLang,
       );
       if (transcript != null) {

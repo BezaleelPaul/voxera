@@ -19,10 +19,7 @@ class WebSocketService {
     disconnect();
     onMessageReceived = onMessage;
 
-    final configuredBase = AppConstants.wsBaseUrl.trim();
-    final wsBase = configuredBase.isNotEmpty
-        ? configuredBase
-        : Uri.base.replace(scheme: Uri.base.scheme == 'https' ? 'wss' : 'ws').origin;
+    final wsBase = AppConstants.resolveWsBaseUrl();
     final normalizedBase = wsBase.endsWith('/') ? wsBase.substring(0, wsBase.length - 1) : wsBase;
     final wsUri = Uri.parse('$normalizedBase/ws/rooms/$roomId/$userId');
     try {

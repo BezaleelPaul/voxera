@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 class IndianLanguage {
   final String code;
   final String nameEnglish;
@@ -18,6 +20,11 @@ class AppConstants {
   static const String appName = 'VOXERA';
   static const String tagline = 'Every voice. Every language. Every way of communicating.';
 
+  /// Public Render deployment used by the static GitHub Pages build when the
+  /// repository is built without an explicit `VOXERA_API_URL`.
+  static const String productionApiUrl =
+      'https://voxera-backend-s58s.onrender.com';
+
   static const String apiBaseUrl = String.fromEnvironment(
     'VOXERA_API_URL',
     defaultValue: 'http://127.0.0.1:8000',
@@ -27,29 +34,153 @@ class AppConstants {
     defaultValue: 'ws://127.0.0.1:8000',
   );
 
+  // `bool.hasEnvironment` tells us whether the value was baked in at all, so
+  // an intentional empty define (same-origin Docker/Render build) can be told
+  // apart from a build that simply never supplied the define.
+  static const bool _apiUrlDefined = bool.hasEnvironment('VOXERA_API_URL');
+  static const bool _wsUrlDefined = bool.hasEnvironment('VOXERA_WS_URL');
+
   /// Resolves the live backend base URL.
   ///
-  /// A deployed web build can be re-pointed at any backend without a rebuild
-  /// by adding `?api=https://host` to the page URL. When `VOXERA_API_URL` was
-  /// baked in empty (single-project Vercel deploy), the current origin is used
-  /// so the frontend and FastAPI backend share one domain.
+  /// Resolution order:
+  /// 1. `?api=https://host` query override, so any deployed build can be
+  ///    re-pointed without a rebuild.
+  /// 2. `VOXERA_API_URL`, when baked in at build time.
+  /// 3. Hosting detection: GitHub Pages uses the public Render deployment,
+  ///    other web hosts use their own origin (Docker/Render serve the Flutter
+  ///    client and FastAPI from the same domain), and local development uses
+  ///    the loopback default.
+  ///
+  /// An explicitly empty `VOXERA_API_URL` means "same origin" and is used by
+  /// the Docker/Render image.
   static String resolveApiBaseUrl() {
-    try {
-      final override = Uri.base.queryParameters['api'];
-      if (override != null && override.trim().isNotEmpty) {
-        return override.trim();
-      }
-    } catch (_) {
-      // Uri.base is not meaningful on all platforms; fall through.
+    return resolveApiBaseUrlFrom(
+      baseUri: _currentBaseUri(),
+      queryApi: _queryParameter('api'),
+      definedApiUrl: _apiUrlDefined ? apiBaseUrl : null,
+    );
+  }
+
+  /// Pure, testable form of [resolveApiBaseUrl].
+  @visibleForTesting
+  static String resolveApiBaseUrlFrom({
+    Uri? baseUri,
+    String? queryApi,
+    String? definedApiUrl,
+  }) {
+    final override = queryApi?.trim();
+    if (override != null && override.isNotEmpty) {
+      return _stripTrailingSlash(override);
     }
-    if (apiBaseUrl.isEmpty) {
-      try {
-        if (Uri.base.hasScheme && Uri.base.host.isNotEmpty) {
-          return Uri.base.origin;
-        }
-      } catch (_) {}
+
+    final defined = definedApiUrl?.trim();
+    if (defined != null) {
+      if (defined.isNotEmpty) return _stripTrailingSlash(defined);
+      // Explicitly empty define: keep the API on the page's own origin.
+      return _webOrigin(baseUri) ?? '';
+    }
+
+    // No compile-time define. Detect the host so a plain `flutter build web`
+    // still reaches the right backend on GitHub Pages and other web hosts.
+    if (baseUri != null) {
+      final host = baseUri.host.toLowerCase();
+      if (host == 'github.io' || host.endsWith('.github.io')) {
+        return productionApiUrl;
+      }
+      final origin = _webOrigin(baseUri);
+      if (origin != null && !_isLoopbackHost(host)) {
+        return origin;
+      }
     }
     return apiBaseUrl;
+  }
+
+  /// Resolves the WebSocket base URL from the same place as the REST API.
+  ///
+  /// Deriving `ws`/`wss` from [resolveApiBaseUrl] keeps live rooms working when
+  /// the API is overridden with `?api=` or when the app is served cross-origin
+  /// from GitHub Pages. `?ws=wss://host` and `VOXERA_WS_URL` still override.
+  static String resolveWsBaseUrl() {
+    return resolveWsBaseUrlFrom(
+      apiBaseUrl: resolveApiBaseUrl(),
+      queryWs: _queryParameter('ws'),
+      definedWsUrl: _wsUrlDefined ? wsBaseUrl : null,
+    );
+  }
+
+  /// Pure, testable form of [resolveWsBaseUrl].
+  @visibleForTesting
+  static String resolveWsBaseUrlFrom({
+    required String apiBaseUrl,
+    String? queryWs,
+    String? definedWsUrl,
+  }) {
+    final override = queryWs?.trim();
+    if (override != null && override.isNotEmpty) {
+      return _stripTrailingSlash(override);
+    }
+    final defined = definedWsUrl?.trim();
+    if (defined != null && defined.isNotEmpty) {
+      return _stripTrailingSlash(defined);
+    }
+
+    final api = _stripTrailingSlash(apiBaseUrl.trim());
+    final uri = Uri.tryParse(api);
+    if (uri != null &&
+        uri.hasScheme &&
+        uri.host.isNotEmpty &&
+        uri.scheme != 'file') {
+      final scheme = uri.scheme == 'https' ? 'wss' : 'ws';
+      final wsUri = uri.replace(
+        scheme: scheme,
+        path: '',
+        query: null,
+        fragment: null,
+      );
+      return _stripTrailingSlash(wsUri.toString());
+    }
+    return wsBaseUrl;
+  }
+
+  static Uri? _currentBaseUri() {
+    try {
+      final base = Uri.base;
+      if (base.hasScheme && base.host.isNotEmpty) return base;
+    } catch (_) {
+      // Uri.base is not meaningful on every platform.
+    }
+    return null;
+  }
+
+  static String? _queryParameter(String name) {
+    try {
+      return Uri.base.queryParameters[name]?.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String? _webOrigin(Uri? baseUri) {
+    if (baseUri == null) return null;
+    if (!baseUri.hasScheme || baseUri.host.isEmpty) return null;
+    if (baseUri.scheme != 'http' && baseUri.scheme != 'https') return null;
+    return _stripTrailingSlash(baseUri.origin);
+  }
+
+  static bool _isLoopbackHost(String host) {
+    return host == 'localhost' ||
+        host == '127.0.0.1' ||
+        host == '0.0.0.0' ||
+        host == '::1' ||
+        host == '[::1]';
+  }
+
+  static String _stripTrailingSlash(String value) {
+    var result = value.trim();
+    while (result.length > 1 && result.endsWith('/')) {
+      result = result.substring(0, result.length - 1);
+    }
+    return result;
   }
 
   static List<IndianLanguage> get indianLanguages {

@@ -119,6 +119,12 @@ Use the static **GitHub Pages** build as the entry point:
 
 Pages is CDN-hosted and never sleeps, so the VOXERA shell and splash screen appear in under a second. The build already points at the Render API, so while a sleeping backend wakes the splash screen shows staged progress instead of a blank page. Opening the Render URL directly means the *backend* must wake before even the HTML is served, which is why that URL can sit blank for 60–90 seconds.
 
+The **Deploy frontend to GitHub Pages** workflow rebuilds and republishes this
+site whenever `frontend/**` changes on `main`, baking in the live Render API and
+WebSocket URLs. To point the demo at a different backend, set the repository
+variable `VOXERA_PUBLIC_URL`; no code change is needed. Any deployed build can
+also be re-pointed at runtime with `?api=https://host` (and `?ws=wss://host`).
+
 ### Keeping the backend warm (always-on)
 
 Render's free plan sleeps a web service after roughly 15 minutes without traffic, so a cold `/health` can take 60–90 seconds. Important: GitHub's **scheduled** Actions are best-effort — they can be delayed by many minutes and are disabled after 60 days of repository inactivity. This repository currently has a keep-alive workflow (`.github/workflows/keep-alive.yml`) but GitHub has not fired its schedule reliably, so **do not rely on it alone** for a live demo.

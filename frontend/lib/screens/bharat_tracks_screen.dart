@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import '../core/theme/app_theme.dart';
 import '../providers/profile_provider.dart';
 import '../providers/room_provider.dart';
@@ -16,7 +15,6 @@ class BharatTracksScreen extends ConsumerStatefulWidget {
 class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
   final TextEditingController _voiceCtrl = TextEditingController();
   final SpeechRecognitionService _speech = SpeechRecognitionService();
-  final FlutterTts _tts = FlutterTts();
   List<Map<String, dynamic>> _tracks = _fallbackTracks;
   int _selectedIdx = 0;
   bool _isProcessing = false;
@@ -99,7 +97,6 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
   @override
   void dispose() {
     _speech.stopListening();
-    _tts.stop();
     _voiceCtrl.dispose();
     super.dispose();
   }
@@ -198,8 +195,9 @@ class _BharatTracksScreenState extends ConsumerState<BharatTracksScreen> {
     if (text.isEmpty) return;
     final language = ref.read(profileProvider).preferredLanguage;
     try {
-      await _tts.setLanguage('$language-IN');
-      await _tts.speak(text);
+      // Use the shared TTS service so the live Render backend's neural voices
+      // are used (with the local browser/device voice only as a fallback).
+      await ref.read(ttsServiceProvider).speak(text, language: language);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

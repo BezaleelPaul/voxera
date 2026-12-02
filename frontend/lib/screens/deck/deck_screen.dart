@@ -179,7 +179,9 @@ class _DeckScreenState extends ConsumerState<DeckScreen> {
 
       setState(() {
         _busy = false;
-        if (demo) _demoMode = true;
+        // A successful live response means the backend has recovered; clear
+        // the demo banner instead of leaving it stuck on screen.
+        _demoMode = demo;
         _outputs.insert(
           0,
           _Output(
